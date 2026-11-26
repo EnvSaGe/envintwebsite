@@ -134,7 +134,7 @@ export async function saveImpactAction(impact: {
     }
 
     const summary = impact.summary?.trim() || cleanTitle;
-    const status = impact.status || 'DRAFT';
+    const status = impact.status || 'PUBLISHED';
     const scheduledAt = impact.scheduledAt ? new Date(impact.scheduledAt) : null;
 
     const keyMetricsPayload = {
@@ -184,12 +184,10 @@ export async function saveImpactAction(impact: {
         },
       });
 
-    if (status === 'PUBLISHED') {
-      await dispatchRevalidation({
-        tags: ['impacts:list', `impact:${cleanSlug}`, `record:impact:${cleanSlug}`, 'archive:impact'],
-        paths: [`/impact/${cleanSlug}/`, '/impact/'],
-      });
-    }
+    await dispatchRevalidation({
+      tags: ['impacts:list', `impact:${cleanSlug}`, `record:impact:${cleanSlug}`, 'archive:impact'],
+      paths: [`/impact/${cleanSlug}/`, '/impact/'],
+    });
 
     return { success: true };
   } catch (err: any) {
@@ -216,6 +214,27 @@ export async function publishImpactAction(slug: string): Promise<{ success: bool
   } catch (err: any) {
     console.error('publishImpactAction error:', err);
     return { success: false, error: err.message || 'Failed to publish case study.' };
+  }
+}
+
+export async function unpublishImpactAction(slug: string): Promise<{ success: boolean; error?: string }> {
+  try {
+    await requireRole(['super_admin', 'editor']);
+
+    await db
+      .update(impactCaseStudies)
+      .set({ status: 'DRAFT', updatedAt: new Date(), scheduledAt: null })
+      .where(eq(impactCaseStudies.slug, slug));
+
+    await dispatchRevalidation({
+      tags: ['impacts:list', `impact:${slug}`, `record:impact:${slug}`, 'archive:impact'],
+      paths: [`/impact/${slug}/`, '/impact/'],
+    });
+
+    return { success: true };
+  } catch (err: any) {
+    console.error('unpublishImpactAction error:', err);
+    return { success: false, error: err.message || 'Failed to unpublish case study.' };
   }
 }
 

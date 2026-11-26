@@ -111,7 +111,7 @@ export function Sidebar({ currentPath }: { currentPath?: string }) {
       {/* Live Site Quick Link */}
       <div style={{ padding: '12px 16px', borderTop: '1px solid #1e293b' }}>
         <a
-          href="https://envintglobal.vercel.app"
+          href="https://envintglobal.com"
           target="_blank"
           rel="noopener noreferrer"
           style={{

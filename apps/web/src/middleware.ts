@@ -14,12 +14,10 @@ export function middleware(request: NextRequest) {
     const country =
       request.headers.get('x-country') ||
       request.headers.get('x-nf-country') ||
-      request.headers.get('x-vercel-ip-country') ||
       '';
     const city =
       request.headers.get('x-city') ||
       request.headers.get('x-nf-city') ||
-      request.headers.get('x-vercel-ip-city') ||
       '';
     fetch(telemetryUrl.toString(), {
       headers: {

@@ -101,6 +101,14 @@ export async function fetchInsightBySlug(slug: string) {
   };
 }
 
+const INSIGHT_HUB_PATHS = [
+  '/envision/',
+  '/enviki/',
+  '/behind-the-buzz/',
+  '/how-to-articles/',
+  '/glossary-zone/',
+];
+
 export async function saveInsightAction(article: {
   slug: string;
   title: string;
@@ -116,25 +124,26 @@ export async function saveInsightAction(article: {
 }) {
   await requireRole(['super_admin', 'editor']);
 
-  if (!article.slug || !article.title) {
+  const cleanSlug = article.slug?.trim().toLowerCase().replace(/[^a-z0-9-/]/g, '-').replace(/^\/+|\/+$/g, '') || '';
+  if (!cleanSlug || !article.title?.trim()) {
     throw new Error('Insight slug and title are required.');
   }
 
-  const status = article.status || 'DRAFT';
+  const status = article.status || 'PUBLISHED';
   const scheduledAt = article.scheduledAt ? new Date(article.scheduledAt) : null;
 
   const [upserted] = await db
     .insert(insights)
     .values({
-      slug: article.slug,
-      title: article.title,
+      slug: cleanSlug,
+      title: article.title.trim(),
       excerpt: article.excerpt || null,
       contentFormat: 'HTML',
       contentHtml: article.contentHtml || null,
       coverImageUrl: article.coverImageUrl || null,
       status,
       scheduledAt,
-      seoTitle: article.seoTitle || article.title,
+      seoTitle: article.seoTitle || article.title.trim(),
       seoDescription: article.seoDescription || article.excerpt || null,
       publishedAt: status === 'PUBLISHED' ? new Date() : null,
       updatedAt: new Date(),
@@ -142,13 +151,13 @@ export async function saveInsightAction(article: {
     .onConflictDoUpdate({
       target: insights.slug,
       set: {
-        title: article.title,
+        title: article.title.trim(),
         excerpt: article.excerpt || null,
         contentHtml: article.contentHtml || null,
         coverImageUrl: article.coverImageUrl || null,
         status,
         scheduledAt,
-        seoTitle: article.seoTitle || article.title,
+        seoTitle: article.seoTitle || article.title.trim(),
         seoDescription: article.seoDescription || null,
         updatedAt: new Date(),
         ...(status === 'PUBLISHED' ? { publishedAt: new Date() } : {}),
@@ -178,12 +187,10 @@ export async function saveInsightAction(article: {
     }
   }
 
-  if (status === 'PUBLISHED') {
-    await dispatchRevalidation({
-      tags: ['insights:list', `insight:${article.slug}`, `record:insight:${article.slug}`, 'archive:insight'],
-      paths: [`/${article.slug}/`, '/envision/', '/enviki/'],
-    });
-  }
+  await dispatchRevalidation({
+    tags: ['insights:list', `insight:${cleanSlug}`, `record:insight:${cleanSlug}`, 'archive:insight'],
+    paths: [`/${cleanSlug}/`, ...INSIGHT_HUB_PATHS],
+  });
 
   return { success: true, id: insightId };
 }
@@ -198,7 +205,23 @@ export async function publishInsightAction(slug: string) {
 
   await dispatchRevalidation({
     tags: ['insights:list', `insight:${slug}`, `record:insight:${slug}`, 'archive:insight'],
-    paths: [`/${slug}/`, '/envision/', '/enviki/'],
+    paths: [`/${slug}/`, ...INSIGHT_HUB_PATHS],
+  });
+
+  return { success: true };
+}
+
+export async function unpublishInsightAction(slug: string) {
+  await requireRole(['super_admin', 'editor']);
+
+  await db
+    .update(insights)
+    .set({ status: 'DRAFT', updatedAt: new Date(), scheduledAt: null })
+    .where(eq(insights.slug, slug));
+
+  await dispatchRevalidation({
+    tags: ['insights:list', `insight:${slug}`, `record:insight:${slug}`, 'archive:insight'],
+    paths: [`/${slug}/`, ...INSIGHT_HUB_PATHS],
   });
 
   return { success: true };
@@ -218,7 +241,7 @@ export async function deleteInsightAction(slug: string) {
 
   await dispatchRevalidation({
     tags: ['insights:list', `insight:${slug}`, `record:insight:${slug}`, 'archive:insight'],
-    paths: [`/${slug}/`, '/envision/', '/enviki/'],
+    paths: [`/${slug}/`, ...INSIGHT_HUB_PATHS],
   });
 
   return { success: true };

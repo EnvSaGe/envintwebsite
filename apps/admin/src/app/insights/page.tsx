@@ -35,14 +35,24 @@ import {
   Calendar,
   Sparkles
 } from 'lucide-react';
-import { fetchInsights, saveInsightAction, deleteInsightAction } from './actions';
+import { fetchInsights, saveInsightAction, publishInsightAction, unpublishInsightAction, deleteInsightAction } from './actions';
 import { RichTextEditor } from '../../components/RichTextEditor';
+
+const STANDARD_INSIGHT_CATEGORIES = [
+  'Enviki',
+  'Envision',
+  'Behind the Buzz',
+  'How to Articles',
+  'Glossary Zone',
+  'Featured',
+];
 
 export default function InsightsPage() {
   const [articles, setArticles] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [editingArticle, setEditingArticle] = useState<any | null>(null);
+  const [customCategory, setCustomCategory] = useState('');
   const [isSaving, setIsSaving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
@@ -74,12 +84,27 @@ export default function InsightsPage() {
       slug: '',
       excerpt: '',
       contentHtml: '<p>Write your insight article content here...</p>',
-      categories: ['Envision'],
+      categories: ['Enviki'],
       tags: [],
+      status: 'PUBLISHED',
       seoTitle: '',
       seoDescription: '',
       coverImageUrl: 'https://envintcms.s3.ap-south-1.amazonaws.com/images/about-hero.webp',
     });
+  };
+
+  const handleToggleStatus = async (slug: string, currentStatus: string) => {
+    try {
+      if (currentStatus === 'PUBLISHED') {
+        if (!confirm(`Unpublish "/${slug}"? It will be hidden from the live site (kept as a draft).`)) return;
+        await unpublishInsightAction(slug);
+      } else {
+        await publishInsightAction(slug);
+      }
+      await loadData();
+    } catch (err: any) {
+      alert(err.message || 'Error updating article status');
+    }
   };
 
   const handleSave = async (e: React.FormEvent) => {
@@ -239,13 +264,32 @@ export default function InsightsPage() {
                     ))}
                   </div>
 
-                  <div style={{ fontSize: '0.82rem', color: '#64748b' }}>
-                    {item.publishedAt ? item.publishedAt.slice(0, 10) : 'Active'}
+                  <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '4px' }}>
+                    <button
+                      type="button"
+                      onClick={() => handleToggleStatus(item.slug, item.status || 'PUBLISHED')}
+                      title={item.status === 'PUBLISHED' ? 'Click to unpublish (hide from live site)' : 'Click to publish live'}
+                      style={{
+                        fontSize: '0.72rem',
+                        fontWeight: 600,
+                        color: item.status === 'PUBLISHED' ? '#45b653' : '#f59e0b',
+                        backgroundColor: item.status === 'PUBLISHED' ? 'rgba(69, 182, 83, 0.12)' : '#fffbeb',
+                        padding: '2px 8px',
+                        borderRadius: '20px',
+                        border: 'none',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      ● {item.status || 'PUBLISHED'}
+                    </button>
+                    <span style={{ fontSize: '0.76rem', color: '#64748b' }}>
+                      {item.publishedAt ? item.publishedAt.slice(0, 10) : 'Draft'}
+                    </span>
                   </div>
 
                   <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
                     <a
-                      href={`https://envintglobal.vercel.app/${item.slug}`}
+                      href={`https://envintglobal.com/${item.slug}`}
                       target="_blank"
                       rel="noopener noreferrer"
                       title="View on Live Site"
@@ -465,6 +509,113 @@ export default function InsightsPage() {
                   </div>
                 </div>
 
+                {/* Categories & Hub Placement */}
+                <div style={{ backgroundColor: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '16px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.86rem', fontWeight: 700, color: '#0f172a' }}>
+                        Categories &amp; Hub Placement *
+                      </label>
+                      <span style={{ fontSize: '0.78rem', color: '#64748b' }}>
+                        Select where this article appears on envintglobal.com (e.g. Enviki, Envision, Behind the Buzz, How to Articles).
+                      </span>
+                    </div>
+                    <span style={{ fontSize: '0.76rem', fontWeight: 600, color: '#004E35', backgroundColor: '#e6f4ea', padding: '2px 8px', borderRadius: '9999px' }}>
+                      {(editingArticle.categories || []).length} selected
+                    </span>
+                  </div>
+
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '10px' }}>
+                    {STANDARD_INSIGHT_CATEGORIES.map((cat) => {
+                      const isSelected = (editingArticle.categories || []).includes(cat);
+                      return (
+                        <button
+                          key={cat}
+                          type="button"
+                          onClick={() => {
+                            const current = editingArticle.categories || [];
+                            const next = isSelected
+                              ? current.filter((c: string) => c !== cat)
+                              : [...current, cat];
+                            setEditingArticle({ ...editingArticle, categories: next });
+                          }}
+                          style={{
+                            padding: '4px 11px',
+                            borderRadius: '9999px',
+                            fontSize: '0.76rem',
+                            fontWeight: isSelected ? 600 : 500,
+                            cursor: 'pointer',
+                            border: isSelected ? '1.5px solid #004E35' : '1px solid #cbd5e1',
+                            backgroundColor: isSelected ? '#e6f4ea' : '#ffffff',
+                            color: isSelected ? '#004E35' : '#475569',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '4px',
+                          }}
+                        >
+                          <span style={{ fontWeight: 700 }}>{isSelected ? '✓' : '+'}</span>
+                          <span>{cat}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div style={{ display: 'flex', gap: '8px' }}>
+                    <input
+                      type="text"
+                      placeholder="Add custom category..."
+                      value={customCategory}
+                      onChange={(e) => setCustomCategory(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          if (customCategory.trim()) {
+                            const trimmed = customCategory.trim();
+                            const current = editingArticle.categories || [];
+                            if (!current.includes(trimmed)) {
+                              setEditingArticle({ ...editingArticle, categories: [...current, trimmed] });
+                            }
+                            setCustomCategory('');
+                          }
+                        }
+                      }}
+                      style={{ flex: 1, padding: '6px 12px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.82rem' }}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (customCategory.trim()) {
+                          const trimmed = customCategory.trim();
+                          const current = editingArticle.categories || [];
+                          if (!current.includes(trimmed)) {
+                            setEditingArticle({ ...editingArticle, categories: [...current, trimmed] });
+                          }
+                          setCustomCategory('');
+                        }
+                      }}
+                      style={{ padding: '6px 14px', backgroundColor: '#0f172a', color: '#ffffff', border: 'none', borderRadius: '6px', fontSize: '0.8rem', fontWeight: 600, cursor: 'pointer' }}
+                    >
+                      + Add
+                    </button>
+                  </div>
+                </div>
+
+                {/* Publish Status */}
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 14px', backgroundColor: '#f8fafc', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
+                  <div>
+                    <div style={{ fontSize: '0.82rem', fontWeight: 700, color: '#0f172a' }}>Publication Status</div>
+                    <div style={{ fontSize: '0.75rem', color: '#64748b' }}>Published articles appear immediately on the public site.</div>
+                  </div>
+                  <select
+                    value={editingArticle.status || 'PUBLISHED'}
+                    onChange={(e) => setEditingArticle({ ...editingArticle, status: e.target.value as 'PUBLISHED' | 'DRAFT' })}
+                    style={{ padding: '6px 12px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.84rem', fontWeight: 600, backgroundColor: '#ffffff', color: '#0f172a' }}
+                  >
+                    <option value="PUBLISHED">Published (Live)</option>
+                    <option value="DRAFT">Draft (Hidden)</option>
+                  </select>
+                </div>
+
                 <div>
                   <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, color: '#334155', marginBottom: '6px' }}>
                     Excerpt Summary (1-2 sentences for search cards)
@@ -549,7 +700,13 @@ export default function InsightsPage() {
                     }}
                   >
                     <Save size={16} />
-                    <span>{isSaving ? 'Saving Article...' : 'Save & Publish'}</span>
+                    <span>
+                      {isSaving
+                        ? 'Saving Article...'
+                        : (editingArticle.status || 'PUBLISHED') === 'PUBLISHED'
+                          ? 'Save & Publish'
+                          : 'Save Draft'}
+                    </span>
                   </button>
                 </div>
               </form>

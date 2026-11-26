@@ -22,7 +22,7 @@
  * ============================================================================
  */
 
-import { db, pages, pageRevisions, teamMembers, insights, impactCaseStudies, eq, asc, desc, or } from '@envint/db';
+import { db, pages, pageRevisions, teamMembers, insights, insightCategories, insightTags, impactCaseStudies, eq, asc, desc, or } from '@envint/db';
 import { requireRole, getCurrentUserInfo } from '@/lib/clerk-rbac';
 import { dispatchRevalidation } from '@/lib/revalidate-dispatcher';
 import {
@@ -205,16 +205,145 @@ export async function savePageAction(pageData: {
   return { success: true, revalidation };
 }
 
+function stripHtmlToPlainText(html: string): string {
+  return html
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * Extracts card-level metadata (title, cover image, summary/excerpt) from a
+ * Schema v2 PageBlockTree so publishing an Insight or Case Study in Visual
+ * Studio keeps the `insights` / `impact_case_studies` tables in sync.
+ */
+function extractTreeCardMeta(tree: PageBlockTree | null | undefined): {
+  titleFromH1: string | null;
+  coverImageUrl: string | null;
+  summaryText: string | null;
+} {
+  if (!tree?.nodes) {
+    return { titleFromH1: null, coverImageUrl: null, summaryText: null };
+  }
+
+  // Walk in tree visual order (DFS from rootIds)
+  const orderedNodes: Array<{ id: string; node: any }> = [];
+  const visited = new Set<string>();
+  const visit = (id: string) => {
+    if (visited.has(id)) return;
+    visited.add(id);
+    const node = tree.nodes[id];
+    if (!node) return;
+    orderedNodes.push({ id, node });
+    if (Array.isArray(node.children)) {
+      for (const childId of node.children) visit(childId);
+    }
+  };
+  for (const rootId of tree.rootIds || []) visit(rootId);
+
+  let titleFromH1: string | null = null;
+  let coverImageUrl: string | null = null;
+  let firstImageUrl: string | null = null;
+  let summaryText: string | null = null;
+
+  for (const { id, node } of orderedNodes) {
+    const idLower = id.toLowerCase();
+    if (!titleFromH1 && node.type === 'heading' && String(node.content?.tag || '').toLowerCase() === 'h1') {
+      const text = String(node.content?.text || '').trim();
+      if (text) titleFromH1 = text;
+    }
+
+    if (node.type === 'image') {
+      const src = String(node.content?.src || '').trim();
+      if (src) {
+        if (!firstImageUrl) firstImageUrl = src;
+        if (!coverImageUrl && (idLower.includes('hero') || idLower.includes('cover'))) {
+          coverImageUrl = src;
+        }
+      }
+    }
+
+    if (!summaryText && (node.type === 'paragraph' || node.type === 'rich-text')) {
+      if (idLower.includes('meta') || idLower.includes('cta')) continue;
+      const plain = stripHtmlToPlainText(String(node.content?.html || node.content?.text || ''));
+      if (plain.length >= 30 && !/^connect with our advisory teams/i.test(plain)) {
+        summaryText = plain.length > 260 ? `${plain.slice(0, 257).trimEnd()}...` : plain;
+      }
+    }
+  }
+
+  return {
+    titleFromH1,
+    coverImageUrl: coverImageUrl || firstImageUrl,
+    summaryText,
+  };
+}
+
 export async function publishPageAction(slug: string) {
   await requireRole(['super_admin', 'editor']);
 
   const record = await db.query.pages.findFirst({ where: eq(pages.slug, slug) });
   if (!record) throw new Error(`Page not found: ${slug}`);
 
+  const now = new Date();
   await db
     .update(pages)
-    .set({ status: 'PUBLISHED', publishedAt: new Date(), updatedAt: new Date(), scheduledAt: null })
+    .set({ status: 'PUBLISHED', publishedAt: now, updatedAt: now, scheduledAt: null })
     .where(eq(pages.slug, slug));
+
+  const pathSlug = slug.startsWith('/') ? slug : `/${slug}`;
+  const cleanSlug = slug.startsWith('/') ? slug.slice(1) : slug;
+  const caseStudySlug = cleanSlug.startsWith('impact/') ? cleanSlug.slice('impact/'.length) : cleanSlug;
+
+  const tags = new Set<string>([`page:${pathSlug}`]);
+  const paths = new Set<string>([pathSlug === '/' ? '/' : pathSlug]);
+
+  // Keep matching insight or case study record in sync
+  const updatedInsights = await db
+    .update(insights)
+    .set({ status: 'PUBLISHED', publishedAt: now, updatedAt: now, scheduledAt: null })
+    .where(or(eq(insights.slug, cleanSlug), eq(insights.slug, pathSlug)))
+    .returning({ slug: insights.slug });
+  if (updatedInsights.length > 0) {
+    for (const row of updatedInsights) {
+      tags.add('insights:list');
+      tags.add(`insight:${row.slug}`);
+      tags.add(`record:insight:${row.slug}`);
+      tags.add('archive:insight');
+      paths.add(`/${row.slug}/`);
+    }
+    paths.add('/enviki/');
+    paths.add('/envision/');
+    paths.add('/behind-the-buzz/');
+    paths.add('/how-to-articles/');
+    paths.add('/glossary-zone/');
+  }
+
+  const updatedImpacts = await db
+    .update(impactCaseStudies)
+    .set({ status: 'PUBLISHED', publishedAt: now, updatedAt: now, scheduledAt: null })
+    .where(
+      or(
+        eq(impactCaseStudies.slug, caseStudySlug),
+        eq(impactCaseStudies.slug, cleanSlug),
+        eq(impactCaseStudies.slug, pathSlug)
+      )
+    )
+    .returning({ slug: impactCaseStudies.slug });
+  if (updatedImpacts.length > 0) {
+    for (const row of updatedImpacts) {
+      tags.add('impacts:list');
+      tags.add(`impact:${row.slug}`);
+      tags.add(`record:impact:${row.slug}`);
+      tags.add('archive:impact');
+      paths.add(`/impact/${row.slug}/`);
+    }
+    paths.add('/impact/');
+  }
 
   const userInfo = await getCurrentUserInfo();
   await db.insert(pageRevisions).values({
@@ -225,12 +354,12 @@ export async function publishPageAction(slug: string) {
     savedByClerkId: userInfo?.clerkId ?? null,
     savedByName: userInfo?.name ?? null,
     note: 'Published via CMS',
-    savedAt: new Date(),
+    savedAt: now,
   });
 
   const revalidation = await dispatchRevalidation({
-    tags: [`page:${slug}`],
-    paths: [slug === '/' ? '/' : slug],
+    tags: [...tags],
+    paths: [...paths],
   });
 
   return { success: true, revalidation };
@@ -239,14 +368,64 @@ export async function publishPageAction(slug: string) {
 export async function unpublishPageAction(slug: string) {
   await requireRole(['super_admin', 'editor']);
 
+  const now = new Date();
   await db
     .update(pages)
-    .set({ status: 'DRAFT', scheduledAt: null, updatedAt: new Date() })
+    .set({ status: 'DRAFT', scheduledAt: null, updatedAt: now })
     .where(eq(pages.slug, slug));
 
+  const pathSlug = slug.startsWith('/') ? slug : `/${slug}`;
+  const cleanSlug = slug.startsWith('/') ? slug.slice(1) : slug;
+  const caseStudySlug = cleanSlug.startsWith('impact/') ? cleanSlug.slice('impact/'.length) : cleanSlug;
+
+  const tags = new Set<string>([`page:${pathSlug}`]);
+  const paths = new Set<string>([pathSlug === '/' ? '/' : pathSlug]);
+
+  const updatedInsights = await db
+    .update(insights)
+    .set({ status: 'DRAFT', scheduledAt: null, updatedAt: now })
+    .where(or(eq(insights.slug, cleanSlug), eq(insights.slug, pathSlug)))
+    .returning({ slug: insights.slug });
+  if (updatedInsights.length > 0) {
+    for (const row of updatedInsights) {
+      tags.add('insights:list');
+      tags.add(`insight:${row.slug}`);
+      tags.add(`record:insight:${row.slug}`);
+      tags.add('archive:insight');
+      paths.add(`/${row.slug}/`);
+    }
+    paths.add('/enviki/');
+    paths.add('/envision/');
+    paths.add('/behind-the-buzz/');
+    paths.add('/how-to-articles/');
+    paths.add('/glossary-zone/');
+  }
+
+  const updatedImpacts = await db
+    .update(impactCaseStudies)
+    .set({ status: 'DRAFT', scheduledAt: null, updatedAt: now })
+    .where(
+      or(
+        eq(impactCaseStudies.slug, caseStudySlug),
+        eq(impactCaseStudies.slug, cleanSlug),
+        eq(impactCaseStudies.slug, pathSlug)
+      )
+    )
+    .returning({ slug: impactCaseStudies.slug });
+  if (updatedImpacts.length > 0) {
+    for (const row of updatedImpacts) {
+      tags.add('impacts:list');
+      tags.add(`impact:${row.slug}`);
+      tags.add(`record:impact:${row.slug}`);
+      tags.add('archive:impact');
+      paths.add(`/impact/${row.slug}/`);
+    }
+    paths.add('/impact/');
+  }
+
   const revalidation = await dispatchRevalidation({
-    tags: [`page:${slug}`],
-    paths: [slug === '/' ? '/' : slug],
+    tags: [...tags],
+    paths: [...paths],
   });
 
   return { success: true, revalidation };
@@ -326,18 +505,69 @@ export async function duplicatePageAction(input: {
     const newTitle = input.newTitle?.trim() || '';
     if (!newTitle) return { success: false, error: 'New page title is required.' };
 
-    let cleanNewSlug = input.newSlug?.trim().toLowerCase().replace(/[^a-z0-9-/]/g, '-') || '';
+    const sourcePathSlug = input.sourceSlug.startsWith('/') ? input.sourceSlug : `/${input.sourceSlug}`;
+    const sourceCleanSlug = sourcePathSlug.slice(1);
+    const sourceImpactSlug = sourceCleanSlug.startsWith('impact/')
+      ? sourceCleanSlug.slice('impact/'.length)
+      : sourceCleanSlug;
+
+    // Detect if the source page belongs to the Insights or Impact Case Studies collections
+    const [sourceInsight, sourceImpact] = await Promise.all([
+      db.query.insights.findFirst({
+        where: or(eq(insights.slug, sourceCleanSlug), eq(insights.slug, sourcePathSlug)),
+        with: { categories: true, tags: true, coverImage: true },
+      }),
+      db.query.impactCaseStudies.findFirst({
+        where: or(
+          eq(impactCaseStudies.slug, sourceImpactSlug),
+          eq(impactCaseStudies.slug, sourceCleanSlug),
+          eq(impactCaseStudies.slug, sourcePathSlug)
+        ),
+        with: { coverImage: true },
+      }),
+    ]);
+
+    const isImpactDuplicate = Boolean(sourceImpact) || (sourcePathSlug.startsWith('/impact/') && sourcePathSlug !== '/impact');
+    const isInsightDuplicate = !isImpactDuplicate && Boolean(sourceInsight);
+
+    let cleanNewSlug = input.newSlug?.trim().toLowerCase().replace(/[^a-z0-9-/]/g, '-').replace(/\/+/g, '/').replace(/\/+$/, '') || '';
     if (!cleanNewSlug.startsWith('/')) cleanNewSlug = `/${cleanNewSlug}`;
     if (!cleanNewSlug || cleanNewSlug === '/') {
       return { success: false, error: 'A valid, unique URL slug is required.' };
     }
 
-    // Check if destination slug already exists in pages table
-    const existing = await db.query.pages.findFirst({
+    // Preserve the /impact/ route prefix when duplicating an Impact Case Study
+    if (isImpactDuplicate && !cleanNewSlug.startsWith('/impact/')) {
+      cleanNewSlug = `/impact/${cleanNewSlug.replace(/^\/+/, '')}`;
+    }
+
+    const newCleanSlug = cleanNewSlug.slice(1);
+    const newImpactSlug = newCleanSlug.startsWith('impact/') ? newCleanSlug.slice('impact/'.length) : newCleanSlug;
+
+    // Check if destination slug already exists in pages, insights, or impact_case_studies
+    const existingPage = await db.query.pages.findFirst({
       where: eq(pages.slug, cleanNewSlug),
     });
-    if (existing) {
+    if (existingPage) {
       return { success: false, error: `A page with URL path "${cleanNewSlug}" already exists. Please choose a different slug.` };
+    }
+
+    if (isImpactDuplicate) {
+      const existingImpact = await db.query.impactCaseStudies.findFirst({
+        where: eq(impactCaseStudies.slug, newImpactSlug),
+      });
+      if (existingImpact) {
+        return { success: false, error: `A case study with URL "/impact/${newImpactSlug}" already exists. Please choose a different slug.` };
+      }
+    }
+
+    if (isInsightDuplicate) {
+      const existingInsight = await db.query.insights.findFirst({
+        where: eq(insights.slug, newCleanSlug),
+      });
+      if (existingInsight) {
+        return { success: false, error: `An insight article with URL "/${newCleanSlug}" already exists. Please choose a different slug.` };
+      }
     }
 
     // Fetch the source page tree
@@ -351,8 +581,10 @@ export async function duplicatePageAction(input: {
     }
 
     const userInfo = await getCurrentUserInfo();
+    const now = new Date();
+    const treeMeta = extractTreeCardMeta(treeToClone);
 
-    // Insert cloned page as DRAFT
+    // 1. Insert cloned page as DRAFT into `pages`
     await db.insert(pages).values({
       slug: cleanNewSlug,
       title: newTitle,
@@ -364,10 +596,70 @@ export async function duplicatePageAction(input: {
       publishedBlocks: treeToClone,
       schemaVersion: 2,
       status: 'DRAFT',
-      updatedAt: new Date(),
+      updatedAt: now,
     });
 
-    // Record audit revision
+    // 2. Also create the matching collection record so it appears in CMS Insights / Case Studies
+    //    and will appear on /enviki or /impact as soon as it is published.
+    if (isImpactDuplicate) {
+      await db.insert(impactCaseStudies).values({
+        slug: newImpactSlug,
+        title: newTitle,
+        clientType: sourceImpact?.clientType || null,
+        summary: sourceImpact?.summary || treeMeta.summaryText || newTitle,
+        challenge: sourceImpact?.challenge || null,
+        solution: sourceImpact?.solution || null,
+        outcome: sourceImpact?.outcome || null,
+        contentHtml: sourceImpact?.contentHtml || null,
+        keyMetrics: sourceImpact?.keyMetrics ?? [],
+        serviceId: sourceImpact?.serviceId || null,
+        sectorId: sourceImpact?.sectorId || null,
+        themeId: sourceImpact?.themeId || null,
+        coverImageId: sourceImpact?.coverImageId || null,
+        coverImageUrl: sourceImpact?.coverImageUrl || (sourceImpact?.coverImage as any)?.url || treeMeta.coverImageUrl || null,
+        status: 'DRAFT',
+        orderIndex: 0,
+        seoTitle: newTitle,
+        seoDescription: sourceImpact?.seoDescription || sourceImpact?.summary || treeMeta.summaryText || null,
+        updatedAt: now,
+      });
+    } else if (isInsightDuplicate && sourceInsight) {
+      const [insertedInsight] = await db
+        .insert(insights)
+        .values({
+          slug: newCleanSlug,
+          title: newTitle,
+          excerpt: sourceInsight.excerpt || treeMeta.summaryText || null,
+          contentFormat: sourceInsight.contentFormat || 'HTML',
+          contentHtml: sourceInsight.contentHtml || null,
+          readingTimeMinutes: sourceInsight.readingTimeMinutes || 5,
+          authorId: sourceInsight.authorId || null,
+          coverImageId: sourceInsight.coverImageId || null,
+          coverImageUrl: sourceInsight.coverImageUrl || (sourceInsight.coverImage as any)?.url || treeMeta.coverImageUrl || null,
+          status: 'DRAFT',
+          seoTitle: newTitle,
+          seoDescription: sourceInsight.seoDescription || sourceInsight.excerpt || treeMeta.summaryText || null,
+          updatedAt: now,
+        })
+        .returning({ id: insights.id });
+
+      if (insertedInsight) {
+        for (const catLink of sourceInsight.categories || []) {
+          await db
+            .insert(insightCategories)
+            .values({ insightId: insertedInsight.id, categoryId: catLink.categoryId })
+            .onConflictDoNothing();
+        }
+        for (const tagLink of sourceInsight.tags || []) {
+          await db
+            .insert(insightTags)
+            .values({ insightId: insertedInsight.id, tagId: tagLink.tagId })
+            .onConflictDoNothing();
+        }
+      }
+    }
+
+    // 3. Record audit revision
     await db.insert(pageRevisions).values({
       pageSlug: cleanNewSlug,
       contentBlocks: treeToClone as any,
@@ -376,7 +668,7 @@ export async function duplicatePageAction(input: {
       savedByClerkId: userInfo?.clerkId ?? null,
       savedByName: userInfo?.name ?? null,
       note: `Duplicated from ${input.sourceSlug}`,
-      savedAt: new Date(),
+      savedAt: now,
     });
 
     return { success: true, slug: cleanNewSlug };
@@ -802,17 +1094,21 @@ export async function publishTreeAction(pageData: {
   const pathSlug = pageData.slug.startsWith('/') ? pageData.slug : `/${pageData.slug}`;
   const cleanSlug = pageData.slug.startsWith('/') ? pageData.slug.slice(1) : pageData.slug;
   const caseStudySlug = cleanSlug.startsWith('impact/') ? cleanSlug.replace('impact/', '') : cleanSlug;
+  const now = new Date();
+  const treeMeta = extractTreeCardMeta(pageData.tree);
+  const effectiveTitle = treeMeta.titleFromH1 || pageData.title;
+  const effectiveSummary = pageData.seoDescription || treeMeta.summaryText || undefined;
 
   // 1. Upsert into pages table
   await db
     .insert(pages)
     .values({
       slug: pathSlug,
-      title: pageData.title,
-      seoTitle: pageData.seoTitle,
+      title: effectiveTitle,
+      seoTitle: pageData.seoTitle || effectiveTitle,
       seoDescription: pageData.seoDescription,
       canonicalUrl: pageData.canonicalUrl || null,
-      ogImageUrl: pageData.ogImageUrl || null,
+      ogImageUrl: pageData.ogImageUrl || treeMeta.coverImageUrl || null,
       noIndex: pageData.noIndex ?? false,
       // Explicit defaults: the live DB column has NOT NULL without a DB-level default
       layoutTemplate: 'standard',
@@ -821,55 +1117,80 @@ export async function publishTreeAction(pageData: {
       draftBlocks: pageData.tree,
       schemaVersion: 2,
       status: 'PUBLISHED',
-      publishedAt: new Date(),
-      updatedAt: new Date(),
+      publishedAt: now,
+      updatedAt: now,
     })
     .onConflictDoUpdate({
       target: pages.slug,
       set: {
-        title: pageData.title,
-        seoTitle: pageData.seoTitle,
+        title: effectiveTitle,
+        seoTitle: pageData.seoTitle || effectiveTitle,
         seoDescription: pageData.seoDescription,
         canonicalUrl: pageData.canonicalUrl || null,
-        ogImageUrl: pageData.ogImageUrl || null,
+        ogImageUrl: pageData.ogImageUrl || treeMeta.coverImageUrl || null,
         noIndex: pageData.noIndex ?? false,
         publishedBlocks: pageData.tree,
         draftBlocks: pageData.tree,
         schemaVersion: 2,
         status: 'PUBLISHED',
-        publishedAt: new Date(),
-        updatedAt: new Date(),
+        publishedAt: now,
+        updatedAt: now,
         scheduledAt: null, // a direct publish supersedes any pending schedule
       },
     });
 
-  // 2. Also keep insights / impactCaseStudies metadata in sync if this slug matches
+  // 2. Keep insights / impactCaseStudies records in sync AND collect their revalidation targets
+  const tags = new Set<string>([`page:${pathSlug}`]);
+  const paths = new Set<string>([pathSlug === '/' ? '/' : pathSlug]);
+
   try {
-    await db
+    const updatedInsights = await db
       .update(insights)
       .set({
-        title: pageData.title,
-        seoTitle: pageData.seoTitle,
-        seoDescription: pageData.seoDescription,
-        updatedAt: new Date(),
+        title: effectiveTitle,
+        seoTitle: pageData.seoTitle || effectiveTitle,
+        ...(pageData.seoDescription ? { seoDescription: pageData.seoDescription } : {}),
+        ...(effectiveSummary ? { excerpt: effectiveSummary } : {}),
+        ...(treeMeta.coverImageUrl ? { coverImageUrl: treeMeta.coverImageUrl } : {}),
+        updatedAt: now,
         status: 'PUBLISHED',
-        publishedAt: new Date(),
+        publishedAt: now,
+        scheduledAt: null,
       })
-      .where(or(eq(insights.slug, cleanSlug), eq(insights.slug, pathSlug)));
+      .where(or(eq(insights.slug, cleanSlug), eq(insights.slug, pathSlug)))
+      .returning({ slug: insights.slug });
+
+    if (updatedInsights.length > 0) {
+      for (const row of updatedInsights) {
+        tags.add('insights:list');
+        tags.add(`insight:${row.slug}`);
+        tags.add(`record:insight:${row.slug}`);
+        tags.add('archive:insight');
+        paths.add(`/${row.slug}/`);
+      }
+      paths.add('/enviki/');
+      paths.add('/envision/');
+      paths.add('/behind-the-buzz/');
+      paths.add('/how-to-articles/');
+      paths.add('/glossary-zone/');
+    }
   } catch (e) {
     console.error('Failed to sync insight metadata on publish:', e);
   }
 
   try {
-    await db
+    const updatedImpacts = await db
       .update(impactCaseStudies)
       .set({
-        title: pageData.title,
-        seoTitle: pageData.seoTitle,
-        seoDescription: pageData.seoDescription,
-        updatedAt: new Date(),
+        title: effectiveTitle,
+        seoTitle: pageData.seoTitle || effectiveTitle,
+        ...(pageData.seoDescription ? { seoDescription: pageData.seoDescription } : {}),
+        ...(effectiveSummary ? { summary: effectiveSummary } : {}),
+        ...(treeMeta.coverImageUrl ? { coverImageUrl: treeMeta.coverImageUrl } : {}),
+        updatedAt: now,
         status: 'PUBLISHED',
-        publishedAt: new Date(),
+        publishedAt: now,
+        scheduledAt: null,
       })
       .where(
         or(
@@ -877,7 +1198,40 @@ export async function publishTreeAction(pageData: {
           eq(impactCaseStudies.slug, cleanSlug),
           eq(impactCaseStudies.slug, pathSlug)
         )
-      );
+      )
+      .returning({ slug: impactCaseStudies.slug });
+
+    // Safety net: if someone publishes a `/impact/<slug>` page that doesn't yet
+    // have an `impact_case_studies` row, create it so it appears on `/impact`.
+    if (updatedImpacts.length === 0 && pathSlug.startsWith('/impact/') && pathSlug !== '/impact' && caseStudySlug) {
+      await db
+        .insert(impactCaseStudies)
+        .values({
+          slug: caseStudySlug,
+          title: effectiveTitle,
+          summary: effectiveSummary || effectiveTitle,
+          coverImageUrl: treeMeta.coverImageUrl || null,
+          seoTitle: pageData.seoTitle || effectiveTitle,
+          seoDescription: pageData.seoDescription || effectiveSummary || null,
+          status: 'PUBLISHED',
+          orderIndex: 0,
+          publishedAt: now,
+          updatedAt: now,
+        })
+        .onConflictDoNothing();
+      updatedImpacts.push({ slug: caseStudySlug });
+    }
+
+    if (updatedImpacts.length > 0) {
+      for (const row of updatedImpacts) {
+        tags.add('impacts:list');
+        tags.add(`impact:${row.slug}`);
+        tags.add(`record:impact:${row.slug}`);
+        tags.add('archive:impact');
+        paths.add(`/impact/${row.slug}/`);
+      }
+      paths.add('/impact/');
+    }
   } catch (e) {
     console.error('Failed to sync impactCaseStudy metadata on publish:', e);
   }
@@ -892,26 +1246,24 @@ export async function publishTreeAction(pageData: {
     savedByClerkId: userInfo?.clerkId ?? null,
     savedByName: userInfo?.name ?? null,
     note: 'Published via Visual Page Builder',
-    savedAt: new Date(),
+    savedAt: now,
   });
 
   // 4. Revalidate public web cache
   const revalidation = await dispatchRevalidation({
-    tags: [`page:${pathSlug}`],
-    paths: [pathSlug === '/' ? '/' : pathSlug],
+    tags: [...tags],
+    paths: [...paths],
   });
 
   return { success: true, revalidation };
 }
 
-/* ─── Scheduled publishing ─────────────────────────────────────────────────
+/* ─── Scheduled publishing (temporarily disabled) ──────────────────────────
 
    Design: scheduling never touches `status`, so a live page stays live
    (rendering the current publishedBlocks) while the new draft waits.
    The cron endpoint /api/cron/publish-scheduled (web app) promotes
    draftBlocks → publishedBlocks when scheduledAt is due.
-
-   ─────────────────────────────────────────────────────────────────────── */
 
 export async function scheduleTreePublishAction(pageData: {
   slug: string;
@@ -1001,6 +1353,8 @@ export async function cancelScheduledPublishAction(slug: string) {
 
   return { success: true };
 }
+
+   ─────────────────────────────────────────────────────────────────────── */
 
 export async function fetchPageRevisionsAction(slug: string) {
   await requireRole(['super_admin', 'editor']);

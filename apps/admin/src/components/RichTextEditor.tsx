@@ -38,6 +38,8 @@ interface RichTextEditorProps {
   onChange: (html: string) => void;
   minHeight?: number;
   placeholder?: string;
+  theme?: 'light' | 'dark';
+  compact?: boolean;
 }
 
 /** Toolbar action definitions (execCommand-based; universally supported). */
@@ -45,20 +47,20 @@ type ToolAction =
   | { cmd: 'bold' | 'italic' | 'underline' | 'insertUnorderedList' | 'insertOrderedList' | 'formatBlock'; arg?: string }
   | { custom: 'link' | 'cleanup' | 'undo' | 'redo' };
 
-const TOOL_GROUPS: Array<Array<{ icon: React.ReactNode; title: string; action: ToolAction; activeCmd?: string }>> = [
+const TOOL_GROUPS: Array<Array<{ icon: React.ReactNode; title: string; action: ToolAction; activeCmd?: string; fullOnly?: boolean }>> = [
   [
     { icon: <Bold size={14} />, title: 'Bold (Ctrl+B)', action: { cmd: 'bold' }, activeCmd: 'bold' },
     { icon: <Italic size={14} />, title: 'Italic (Ctrl+I)', action: { cmd: 'italic' }, activeCmd: 'italic' },
     { icon: <Underline size={14} />, title: 'Underline (Ctrl+U)', action: { cmd: 'underline' }, activeCmd: 'underline' },
   ],
   [
-    { icon: <Heading2 size={14} />, title: 'Heading', action: { cmd: 'formatBlock', arg: 'h2' } },
-    { icon: <Heading3 size={14} />, title: 'Subheading', action: { cmd: 'formatBlock', arg: 'h3' } },
-    { icon: <Quote size={14} />, title: 'Quote', action: { cmd: 'formatBlock', arg: 'blockquote' } },
+    { icon: <Heading2 size={14} />, title: 'Heading', action: { cmd: 'formatBlock', arg: 'h2' }, fullOnly: true },
+    { icon: <Heading3 size={14} />, title: 'Subheading', action: { cmd: 'formatBlock', arg: 'h3' }, fullOnly: true },
+    { icon: <Quote size={14} />, title: 'Quote', action: { cmd: 'formatBlock', arg: 'blockquote' }, fullOnly: true },
   ],
   [
-    { icon: <List size={14} />, title: 'Bullet list', action: { cmd: 'insertUnorderedList' } },
-    { icon: <ListOrdered size={14} />, title: 'Numbered list', action: { cmd: 'insertOrderedList' } },
+    { icon: <List size={14} />, title: 'Bullet list', action: { cmd: 'insertUnorderedList' }, activeCmd: 'insertUnorderedList' },
+    { icon: <ListOrdered size={14} />, title: 'Numbered list', action: { cmd: 'insertOrderedList' }, activeCmd: 'insertOrderedList' },
   ],
   [
     { icon: <Link2 size={14} />, title: 'Insert link', action: { custom: 'link' } },
@@ -163,21 +165,51 @@ function sanitizePastedHtml(rawHtml: string): string {
   return host.innerHTML;
 }
 
-export function RichTextEditor({ value, onChange, minHeight = 260, placeholder }: RichTextEditorProps) {
+export function RichTextEditor({
+  value,
+  onChange,
+  minHeight = 260,
+  placeholder,
+  theme = 'light',
+  compact = false,
+}: RichTextEditorProps) {
+  const isDark = theme === 'dark';
   const [mode, setMode] = React.useState<'visual' | 'html'>('visual');
+  const [selectionTick, setSelectionTick] = React.useState(0);
   const editorRef = React.useRef<HTMLDivElement | null>(null);
   const htmlAreaRef = React.useRef<HTMLTextAreaElement | null>(null);
-  // Local mirror so typing doesn't fight the controlled value (IME-safe)
-  const lastEmitted = React.useRef<string>(value);
+  // Null on first render so initial mount always populates innerHTML
+  const lastEmitted = React.useRef<string | null>(null);
 
-  // Sync external value changes into the visual surface
+  // Sync external value changes (and mode switches back to visual) into the visual surface
   React.useEffect(() => {
     if (mode !== 'visual' || !editorRef.current) return;
-    if (value !== lastEmitted.current && value !== editorRef.current.innerHTML) {
+    if (lastEmitted.current === null || (value !== lastEmitted.current && value !== editorRef.current.innerHTML)) {
       editorRef.current.innerHTML = value || '';
       lastEmitted.current = value;
     }
   }, [value, mode]);
+
+  // Reset hydration marker when switching to HTML so returning to Visual re-hydrates
+  const switchMode = (nextMode: 'visual' | 'html') => {
+    if (nextMode === 'visual') {
+      lastEmitted.current = null;
+    }
+    setMode(nextMode);
+  };
+
+  // Keep toolbar active state indicators (Bold / Lists) synced with caret position
+  React.useEffect(() => {
+    if (mode !== 'visual') return;
+    const onSelectionChange = () => {
+      const sel = document.getSelection();
+      if (sel && editorRef.current && editorRef.current.contains(sel.anchorNode)) {
+        setSelectionTick((t) => t + 1);
+      }
+    };
+    document.addEventListener('selectionchange', onSelectionChange);
+    return () => document.removeEventListener('selectionchange', onSelectionChange);
+  }, [mode]);
 
   const emit = React.useCallback(
     (html: string) => {
@@ -192,6 +224,7 @@ export function RichTextEditor({ value, onChange, minHeight = 260, placeholder }
     editorRef.current?.focus();
     document.execCommand(cmd, false, arg);
     if (editorRef.current) emit(editorRef.current.innerHTML);
+    setSelectionTick((t) => t + 1);
   };
 
   const runAction = (action: ToolAction) => {
@@ -228,23 +261,38 @@ export function RichTextEditor({ value, onChange, minHeight = 260, placeholder }
   };
 
   const activeStates = React.useMemo(() => {
-    if (mode !== 'visual') return {} as Record<string, boolean>;
-    const q = document.queryCommandState.bind(document);
-    return {
-      bold: q('bold'),
-      italic: q('italic'),
-      underline: q('underline'),
+    if (mode !== 'visual' || typeof document === 'undefined') return {} as Record<string, boolean>;
+    const safeQuery = (cmd: string) => {
+      try {
+        return document.queryCommandState(cmd);
+      } catch {
+        return false;
+      }
     };
-    // Recomputed on selection change via re-render trigger below
-  }, [mode, value]);
+    return {
+      bold: safeQuery('bold'),
+      italic: safeQuery('italic'),
+      underline: safeQuery('underline'),
+      insertUnorderedList: safeQuery('insertUnorderedList'),
+      insertOrderedList: safeQuery('insertOrderedList'),
+    };
+  }, [mode, value, selectionTick]);
+
+  const visibleGroups = React.useMemo(
+    () =>
+      TOOL_GROUPS.map((group) => (compact ? group.filter((t) => !t.fullOnly) : group)).filter(
+        (group) => group.length > 0
+      ),
+    [compact]
+  );
 
   return (
     <div
       style={{
-        border: '1px solid #cbd5e1',
-        borderRadius: '6px',
+        border: isDark ? '1px solid rgba(51, 65, 85, 0.85)' : '1px solid #cbd5e1',
+        borderRadius: isDark ? '8px' : '6px',
         overflow: 'hidden',
-        backgroundColor: '#ffffff',
+        backgroundColor: isDark ? '#020617' : '#ffffff',
       }}
     >
       {/* Toolbar */}
@@ -254,14 +302,23 @@ export function RichTextEditor({ value, onChange, minHeight = 260, placeholder }
           alignItems: 'center',
           flexWrap: 'wrap',
           gap: '2px',
-          padding: '6px 8px',
-          borderBottom: '1px solid #e2e8f0',
-          backgroundColor: '#f8fafc',
+          padding: compact ? '5px 6px' : '6px 8px',
+          borderBottom: isDark ? '1px solid #1e293b' : '1px solid #e2e8f0',
+          backgroundColor: isDark ? '#0f172a' : '#f8fafc',
         }}
       >
-        {TOOL_GROUPS.map((group, gi) => (
+        {visibleGroups.map((group, gi) => (
           <React.Fragment key={gi}>
-            {gi > 0 && <span style={{ width: '1px', height: '16px', backgroundColor: '#cbd5e1', margin: '0 6px' }} />}
+            {gi > 0 && (
+              <span
+                style={{
+                  width: '1px',
+                  height: '16px',
+                  backgroundColor: isDark ? '#334155' : '#cbd5e1',
+                  margin: compact ? '0 3px' : '0 6px',
+                }}
+              />
+            )}
             {group.map((tool, ti) => {
               const isActive = tool.activeCmd ? Boolean(activeStates[tool.activeCmd]) : false;
               return (
@@ -278,13 +335,25 @@ export function RichTextEditor({ value, onChange, minHeight = 260, placeholder }
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    width: '28px',
-                    height: '26px',
+                    width: compact ? '25px' : '28px',
+                    height: compact ? '24px' : '26px',
                     borderRadius: '4px',
                     border: 'none',
                     cursor: 'pointer',
-                    color: isActive ? '#0f766e' : '#334155',
-                    backgroundColor: isActive ? '#ccfbf1' : 'transparent',
+                    color: isDark
+                      ? isActive
+                        ? '#34d399'
+                        : '#cbd5e1'
+                      : isActive
+                        ? '#0f766e'
+                        : '#334155',
+                    backgroundColor: isDark
+                      ? isActive
+                        ? 'rgba(16, 185, 129, 0.18)'
+                        : 'transparent'
+                      : isActive
+                        ? '#ccfbf1'
+                        : 'transparent',
                   }}
                 >
                   {tool.icon}
@@ -297,36 +366,55 @@ export function RichTextEditor({ value, onChange, minHeight = 260, placeholder }
         <span style={{ flex: 1 }} />
 
         {/* Mode switch */}
-        <div style={{ display: 'flex', borderRadius: '4px', overflow: 'hidden', border: '1px solid #cbd5e1' }}>
+        <div
+          style={{
+            display: 'flex',
+            borderRadius: '4px',
+            overflow: 'hidden',
+            border: isDark ? '1px solid #334155' : '1px solid #cbd5e1',
+          }}
+        >
           <button
             type="button"
-            onClick={() => setMode('visual')}
+            onClick={() => switchMode('visual')}
             title="Visual editing"
             style={{
-              display: 'flex', alignItems: 'center', gap: '4px',
-              padding: '3px 8px', fontSize: '11px', fontWeight: 600,
-              border: 'none', cursor: 'pointer',
-              backgroundColor: mode === 'visual' ? '#0f766e' : '#ffffff',
-              color: mode === 'visual' ? '#ffffff' : '#475569',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '3px',
+              padding: compact ? '2px 6px' : '3px 8px',
+              fontSize: compact ? '10px' : '11px',
+              fontWeight: 600,
+              border: 'none',
+              cursor: 'pointer',
+              backgroundColor:
+                mode === 'visual' ? (isDark ? '#10b981' : '#0f766e') : isDark ? '#0f172a' : '#ffffff',
+              color:
+                mode === 'visual' ? (isDark ? '#020617' : '#ffffff') : isDark ? '#94a3b8' : '#475569',
             }}
           >
-            <Eye size={12} /> Visual
+            <Eye size={11} /> Visual
           </button>
           <button
             type="button"
-            onClick={() => {
-              setMode('html');
-            }}
+            onClick={() => switchMode('html')}
             title="Edit raw HTML"
             style={{
-              display: 'flex', alignItems: 'center', gap: '4px',
-              padding: '3px 8px', fontSize: '11px', fontWeight: 600,
-              border: 'none', cursor: 'pointer',
-              backgroundColor: mode === 'html' ? '#0f766e' : '#ffffff',
-              color: mode === 'html' ? '#ffffff' : '#475569',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '3px',
+              padding: compact ? '2px 6px' : '3px 8px',
+              fontSize: compact ? '10px' : '11px',
+              fontWeight: 600,
+              border: 'none',
+              cursor: 'pointer',
+              backgroundColor:
+                mode === 'html' ? (isDark ? '#10b981' : '#0f766e') : isDark ? '#0f172a' : '#ffffff',
+              color:
+                mode === 'html' ? (isDark ? '#020617' : '#ffffff') : isDark ? '#94a3b8' : '#475569',
             }}
           >
-            <Code2 size={12} /> HTML
+            <Code2 size={11} /> HTML
           </button>
         </div>
       </div>
@@ -349,42 +437,45 @@ export function RichTextEditor({ value, onChange, minHeight = 260, placeholder }
           }}
           onPaste={handlePaste}
           onKeyDown={(e) => {
-            // Stop the parent modal's form from hijacking Enter, etc.
+            // Stop parent form / studio shortcuts (Delete, Backspace, etc.) from hijacking typing
             e.stopPropagation();
           }}
           style={{
             minHeight: `${minHeight}px`,
-            maxHeight: '420px',
+            maxHeight: compact ? '320px' : '420px',
             overflowY: 'auto',
-            padding: '14px 16px',
-            fontSize: '0.9rem',
+            padding: compact ? '10px 12px' : '14px 16px',
+            fontSize: compact ? '0.78rem' : '0.9rem',
             lineHeight: 1.65,
-            color: '#1e293b',
+            color: isDark ? '#f1f5f9' : '#1e293b',
             outline: 'none',
             wordBreak: 'break-word',
+            userSelect: 'text',
           }}
-          className="rte-surface"
+          className={isDark ? 'rte-surface rte-surface-dark' : 'rte-surface'}
         />
       ) : (
         <textarea
           ref={htmlAreaRef}
-          defaultValue={value}
+          value={value || ''}
           onChange={(e) => {
             lastEmitted.current = e.target.value;
             onChange(e.target.value);
           }}
+          onKeyDown={(e) => e.stopPropagation()}
           spellCheck={false}
           style={{
             display: 'block',
             width: '100%',
             minHeight: `${minHeight}px`,
-            maxHeight: '420px',
+            maxHeight: compact ? '320px' : '420px',
             overflowY: 'auto',
-            padding: '14px 16px',
-            fontSize: '0.82rem',
+            padding: compact ? '10px 12px' : '14px 16px',
+            fontSize: compact ? '0.72rem' : '0.82rem',
             fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
             lineHeight: 1.6,
-            color: '#334155',
+            color: isDark ? '#e2e8f0' : '#334155',
+            backgroundColor: isDark ? '#020617' : '#ffffff',
             border: 'none',
             outline: 'none',
             resize: 'vertical',
@@ -399,13 +490,20 @@ export function RichTextEditor({ value, onChange, minHeight = 260, placeholder }
           color: #94a3b8;
           pointer-events: none;
         }
+        .rte-surface-dark:empty::before {
+          color: #475569;
+        }
         .rte-surface h2 { font-size: 1.35rem; font-weight: 700; margin: 0.8em 0 0.4em; color: #0f172a; }
         .rte-surface h3 { font-size: 1.1rem; font-weight: 700; margin: 0.7em 0 0.35em; color: #0f172a; }
+        .rte-surface-dark h2, .rte-surface-dark h3 { color: #f8fafc; }
         .rte-surface p { margin: 0 0 0.7em; }
-        .rte-surface ul, .rte-surface ol { margin: 0 0 0.7em 1.4em; padding: 0; }
-        .rte-surface ul { list-style: disc; }
-        .rte-surface ol { list-style: decimal; }
-        .rte-surface li { margin-bottom: 0.3em; }
+        .rte-surface strong, .rte-surface b { font-weight: 700; }
+        .rte-surface em, .rte-surface i { font-style: italic; }
+        .rte-surface u { text-decoration: underline; }
+        .rte-surface ul, .rte-surface ol { margin: 0 0 0.7em 0; padding-left: 1.5em; }
+        .rte-surface ul { list-style-type: disc; }
+        .rte-surface ol { list-style-type: decimal; }
+        .rte-surface li { margin-bottom: 0.3em; display: list-item; }
         .rte-surface blockquote {
           border-left: 3px solid #cbd5e1;
           margin: 0.6em 0;
@@ -413,7 +511,9 @@ export function RichTextEditor({ value, onChange, minHeight = 260, placeholder }
           color: #475569;
           font-style: italic;
         }
+        .rte-surface-dark blockquote { border-left-color: #334155; color: #94a3b8; }
         .rte-surface a { color: #0f766e; text-decoration: underline; }
+        .rte-surface-dark a { color: #34d399; text-decoration: underline; }
         .rte-surface img { max-width: 100%; height: auto; border-radius: 6px; }
       ` }} />
     </div>

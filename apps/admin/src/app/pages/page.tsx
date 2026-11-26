@@ -604,6 +604,7 @@ export default function PagesListPage() {
                       >
                         ● {page.status || 'PUBLISHED'}
                       </button>
+                      {/* Schedule publish temporarily disabled
                       {page.scheduledAt && (
                         <span
                           title={`Scheduled to publish ${new Date(page.scheduledAt).toLocaleString()}`}
@@ -629,11 +630,12 @@ export default function PagesListPage() {
                           })}
                         </span>
                       )}
+                      */}
                     </div>
 
                     <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: '8px' }}>
                       <a
-                        href={`https://envintglobal.vercel.app${page.slug}`}
+                        href={`https://envintglobal.com${page.slug === '/' ? '/' : page.slug}`}
                         target="_blank"
                         rel="noopener noreferrer"
                         title="View Live Page"

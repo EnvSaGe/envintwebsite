@@ -36,11 +36,15 @@ import {
   saveDraftTreeAction,
   publishTreeAction,
   restorePageRevision,
+  /* Schedule publish temporarily disabled
   scheduleTreePublishAction,
   cancelScheduledPublishAction,
+  */
   duplicatePageAction,
 } from '../../actions';
+/* Schedule publish temporarily disabled
 import { SchedulePublishModal } from './SchedulePublishModal';
+*/
 import {
   publishTemplateAction,
   restoreTemplateRevisionAction,
@@ -163,11 +167,12 @@ export function VisualStudioEditor({
     noIndex: currentNoIndex,
   };
 
-  /* Scheduled publishing state */
+  /* Scheduled publishing state (temporarily disabled)
   const [scheduledIso, setScheduledIso] = useState<string | null>(initialScheduledAt);
   const [isScheduleOpen, setIsScheduleOpen] = useState(false);
   const [isScheduling, setIsScheduling] = useState(false);
   const [scheduleError, setScheduleError] = useState<string | null>(null);
+  */
   const [showImpactWarning, setShowImpactWarning] = useState(false);
 
   /* Duplicate Page modal state */
@@ -311,6 +316,7 @@ export function VisualStudioEditor({
     []
   );
 
+  /* Schedule publish temporarily disabled
   const handleConfirmSchedule = useCallback(
     async (isoLocal: string) => {
       setIsScheduling(true);
@@ -354,6 +360,7 @@ export function VisualStudioEditor({
       showNotification(`Failed to cancel schedule: ${err.message}`, 'error');
     }
   }, [slug]);
+  */
 
   const handleRestoreRevision = async (revisionId: string) => {
     setIsHistoryOpen(false);
@@ -513,7 +520,9 @@ export function VisualStudioEditor({
         pageTitle={pageTitle}
         contentScope={contentScope}
         backHref={entityType === 'template' ? '/templates' : '/pages'}
+        /* Schedule publish temporarily disabled
         allowScheduling={entityType === 'page'}
+        */
         liveHref={entityType === 'template' ? null : undefined}
         state={state}
         onSetBreakpoint={(bp) => dispatch({ type: 'SET_BREAKPOINT', breakpoint: bp })}
@@ -531,12 +540,14 @@ export function VisualStudioEditor({
         } : undefined}
         onSaveDraft={handleSaveDraft}
         onPublish={handlePublish}
+        /* Schedule publish temporarily disabled
         onOpenSchedule={() => {
           setScheduleError(null);
           setIsScheduleOpen(true);
         }}
         onCancelSchedule={handleCancelSchedule}
         scheduledIso={scheduledIso}
+        */
         isSaving={isSaving}
         isPublishing={isPublishing}
         leftCollapsed={leftCollapsed}
@@ -738,7 +749,7 @@ export function VisualStudioEditor({
         />
       )}
 
-      {/* Schedule Publish Modal */}
+      {/* Schedule Publish Modal (temporarily disabled)
       {entityType === 'page' && (
         <SchedulePublishModal
           open={isScheduleOpen}
@@ -751,6 +762,7 @@ export function VisualStudioEditor({
           onCancelSchedule={handleCancelSchedule}
         />
       )}
+      */}
 
       {showImpactWarning && (
         <GlobalImpactWarning

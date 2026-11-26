@@ -419,36 +419,65 @@ h1, h2, h3, h4, h5, h6 {
   text-underline-offset: 3px;
 }
 
-/* Lists inside builder-rendered rich text (paragraph/rich-text nodes)
-   get the same treatment so migrated pages match the original site. */
+/* Lists and inline formatting inside builder-rendered rich text & paragraph nodes
+   so bold text, bullet points, and numbered lists match the Visual Studio canvas. */
 .builder-rich-text ol,
-.builder-rich-text ul {
+.builder-rich-text ul,
+.builder-paragraph ol,
+.builder-paragraph ul {
   margin: 0 0 1.35em 0;
-  padding-left: 2.5em;
+  padding-left: 2em;
   list-style: revert;
+}
+
+.builder-rich-text ul,
+.builder-paragraph ul {
+  list-style-type: disc;
+}
+
+.builder-rich-text ol,
+.builder-paragraph ol {
+  list-style-type: decimal;
 }
 
 .builder-rich-text p {
   margin: 0 0 1.35em 0;
 }
 
-.builder-rich-text li {
+.builder-paragraph p:not(:last-child) {
+  margin: 0 0 0.85em 0;
+}
+
+.builder-rich-text strong,
+.builder-rich-text b,
+.builder-paragraph strong,
+.builder-paragraph b {
+  font-weight: 700;
+}
+
+.builder-rich-text li,
+.builder-paragraph li {
   margin: 0 0 0.6em 0;
 }
 
 .builder-rich-text li > ol,
-.builder-rich-text li > ul {
+.builder-rich-text li > ul,
+.builder-paragraph li > ol,
+.builder-paragraph li > ul {
   margin: 0.6em 0 0 0;
 }
 
-.builder-rich-text blockquote {
+.builder-rich-text blockquote,
+.builder-paragraph blockquote {
   margin: 1.5em 0;
   padding-left: 1.25em;
   border-left: 4px solid var(--color-brand-blue);
 }
 
 .builder-rich-text figure,
-.builder-rich-text img {
+.builder-rich-text img,
+.builder-paragraph figure,
+.builder-paragraph img {
   max-width: 100%;
   height: auto;
 }

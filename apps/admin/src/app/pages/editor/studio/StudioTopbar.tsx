@@ -39,9 +39,11 @@ import {
   Loader2,
   Rocket,
   Save,
+  /* Schedule publish temporarily disabled
   CalendarClock,
   ChevronDown,
   X,
+  */
   PanelLeftClose,
   PanelRightClose,
   PanelLeftOpen,
@@ -58,7 +60,9 @@ interface StudioTopbarProps {
   pageTitle: string;
   contentScope?: 'Page' | 'Record' | 'Shared template' | 'Global';
   backHref?: string;
+  /* Schedule publish temporarily disabled
   allowScheduling?: boolean;
+  */
   liveHref?: string | null;
   state: StudioState;
   onSetBreakpoint: (bp: Breakpoint) => void;
@@ -69,9 +73,11 @@ interface StudioTopbarProps {
   onDuplicate?: () => void;
   onSaveDraft: () => void;
   onPublish: () => void;
+  /* Schedule publish temporarily disabled
   onOpenSchedule: () => void;
   onCancelSchedule: () => void;
   scheduledIso: string | null;
+  */
   isSaving: boolean;
   isPublishing: boolean;
   leftCollapsed: boolean;
@@ -93,7 +99,9 @@ export function StudioTopbar({
   pageTitle,
   contentScope = 'Page',
   backHref = '/pages',
+  /* Schedule publish temporarily disabled
   allowScheduling = true,
+  */
   liveHref,
   state,
   onSetBreakpoint,
@@ -104,9 +112,11 @@ export function StudioTopbar({
   onDuplicate,
   onSaveDraft,
   onPublish,
+  /* Schedule publish temporarily disabled
   onOpenSchedule,
   onCancelSchedule,
   scheduledIso,
+  */
   isSaving,
   isPublishing,
   leftCollapsed,
@@ -119,7 +129,7 @@ export function StudioTopbar({
   const canUndo = state.history.past.length > 0;
   const canRedo = state.history.future.length > 0;
 
-  /* Publish split-button dropdown */
+  /* Schedule publish temporarily disabled
   const [publishMenuOpen, setPublishMenuOpen] = useState(false);
   const publishMenuRef = useRef<HTMLDivElement | null>(null);
 
@@ -142,6 +152,7 @@ export function StudioTopbar({
         minute: '2-digit',
       })
     : null;
+  */
 
   return (
     <header className="z-30 flex h-12 shrink-0 items-center justify-between gap-2 overflow-visible border-b border-slate-800/90 bg-[#0D1220] px-3 shadow-sm select-none">
@@ -188,6 +199,7 @@ export function StudioTopbar({
           <span className="hidden rounded-md border border-slate-800 bg-slate-900 px-1.5 py-0.5 font-mono text-[10px] text-slate-400 md:inline">
             {slug}
           </span>
+          {/* Schedule publish temporarily disabled
           {formattedSchedule && (
             <span
               className="inline-flex items-center gap-1 rounded-full border border-sky-400/25 bg-sky-400/10 px-2 py-0.5 text-[10px] font-medium text-sky-300"
@@ -207,6 +219,7 @@ export function StudioTopbar({
               </button>
             </span>
           )}
+          */}
           {state.saveStatus === 'saving' ? (
             <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/20 bg-amber-400/10 px-2 py-0.5 text-[10px] font-medium text-amber-400">
               <Loader2 size={10} className="animate-spin" />
@@ -327,6 +340,7 @@ export function StudioTopbar({
           </button>
         )}
 
+        {/* Schedule publish temporarily disabled
         {allowScheduling && (
           <button
             type="button"
@@ -348,6 +362,7 @@ export function StudioTopbar({
             </span>
           </button>
         )}
+        */}
 
         {(liveHref ?? (contentScope === 'Page' ? `https://envintglobal.com${slug === '/' ? '' : slug}` : null)) && (
           <a
@@ -372,15 +387,15 @@ export function StudioTopbar({
           <span>Save</span>
         </button>
 
-        {/* Publish split button: main click = publish now; caret = schedule menu */}
-        <div ref={publishMenuRef} className="relative flex items-center">
+        {/* Publish button (Schedule publish split-button temporarily disabled) */}
+        <div className="relative flex items-center">
           <button
             type="button"
             onClick={onPublish}
             disabled={isPublishing}
-            className={`flex items-center gap-1.5 rounded-l-lg bg-[#45b653] py-1.5 pl-3 pr-2.5 text-[11px] font-semibold text-white shadow-md shadow-[#45b653]/30 transition-all hover:bg-[#3ca049] active:scale-[0.98] ${
+            className={`flex items-center gap-1.5 rounded-lg bg-[#45b653] px-3 py-1.5 text-[11px] font-semibold text-white shadow-md shadow-[#45b653]/30 transition-all hover:bg-[#3ca049] active:scale-[0.98] ${
               isPublishing ? 'cursor-wait opacity-80' : ''
-            } ${publishMenuOpen ? 'rounded-r-none' : 'rounded-r-lg'}`}
+            }`}
           >
             {isPublishing ? (
               <Loader2 size={13} className="animate-spin text-white" />
@@ -389,6 +404,7 @@ export function StudioTopbar({
             )}
             <span>Publish</span>
           </button>
+          {/* Schedule publish temporarily disabled
           {allowScheduling && (
             <button
               type="button"
@@ -450,6 +466,7 @@ export function StudioTopbar({
               )}
             </div>
           )}
+          */}
         </div>
       </div>
     </header>

@@ -40,6 +40,7 @@ import {
 import { BuilderNode, ElementStyles, resolveCmsImage, type ContentBinding, type DynamicQueryConfig } from '@envint/shared';
 import { Breakpoint, StudioState } from './StudioState';
 import { MediaPickerModal, PickedMedia } from '../../../../components/MediaPickerModal';
+import { RichTextEditor } from '../../../../components/RichTextEditor';
 import {
   BreadcrumbBar,
   ElementTitle,
@@ -582,33 +583,43 @@ function ContentPanel({
       );
 
     case 'paragraph':
-    case 'rich-text':
-      return (
-        <>
-          <FieldRow label="Text" hint="double-click canvas to edit inline">
-            <textarea
-              rows={6}
-              value={plainText(node.content?.html || '')}
-              onChange={(e) => {
-                const html = `<p>${escapeHtml(e.target.value).replace(/\n/g, '</p><p>')}</p>`;
-                onUpdateContent(node.id, { html });
-              }}
-              placeholder="Enter paragraph text…"
-              className="w-full resize-y rounded-lg border border-slate-700/80 bg-slate-950 px-2.5 py-1.5 text-xs leading-relaxed text-slate-100 shadow-inner transition placeholder:text-slate-600 focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500/30"
-            />
-          </FieldRow>
-          <AdvancedDisclosure label="Advanced">
-            <FieldRow label="Raw HTML" hint="inline tags allowed">
+    case 'rich-text': {
+      const rawHtml = node.content?.html || (node.content?.text ? `<p>${escapeHtml(node.content.text)}</p>` : '');
+      const hasCustomLayoutMarkup = /<(div|svg|section|button|iframe|table|form|input)\b/i.test(rawHtml);
+
+      if (hasCustomLayoutMarkup) {
+        return (
+          <>
+            <FieldRow label="Custom HTML Block" hint="preserves card/grid layout markup">
               <textarea
-                rows={4}
-                value={node.content?.html || ''}
+                rows={8}
+                value={rawHtml}
                 onChange={(e) => onUpdateContent(node.id, { html: e.target.value })}
-                className="w-full resize-y rounded-lg border border-slate-700/80 bg-slate-950 px-2.5 py-1.5 font-mono text-[10px] text-slate-100 shadow-inner transition focus:border-emerald-500 focus:outline-none"
+                className="w-full resize-y rounded-lg border border-slate-700/80 bg-slate-950 px-2.5 py-1.5 font-mono text-[10px] leading-relaxed text-slate-100 shadow-inner transition focus:border-emerald-500 focus:outline-none"
               />
             </FieldRow>
-          </AdvancedDisclosure>
+            <SectionHint text="This block contains custom layout HTML (cards/grids). Edit directly in HTML to keep its styling intact." />
+          </>
+        );
+      }
+
+      return (
+        <>
+          <FieldRow label="Formatted Text" hint="Bold, bullet & numbered lists supported">
+            <RichTextEditor
+              key={node.id}
+              value={rawHtml}
+              onChange={(html) => onUpdateContent(node.id, { html })}
+              theme="dark"
+              compact
+              minHeight={180}
+              placeholder="Write text, bold sentences, or add bullet / numbered lists…"
+            />
+          </FieldRow>
+          <SectionHint text="Select text to apply Bold (Ctrl+B), Italic, Underline, Bullet points, or Numbered lists." />
         </>
       );
+    }
 
     case 'button':
       return (
@@ -1102,17 +1113,6 @@ function PositionGrid({ value, onChange }: { value: string; onChange: (v: string
       })}
     </div>
   );
-}
-
-function plainText(html: string): string {
-  return html
-    .replace(/<\/p>\s*<p[^>]*>/gi, '\n')
-    .replace(/<br\s*\/?>/gi, '\n')
-    .replace(/<[^>]+>/g, '')
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .trim();
 }
 
 function escapeHtml(s: string): string {

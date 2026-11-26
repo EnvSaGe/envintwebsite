@@ -34,7 +34,7 @@ import {
   ExternalLink,
   Sparkles
 } from 'lucide-react';
-import { fetchImpacts, saveImpactAction, deleteImpactAction } from './actions';
+import { fetchImpacts, saveImpactAction, publishImpactAction, unpublishImpactAction, deleteImpactAction } from './actions';
 import { RichTextEditor } from '../../components/RichTextEditor';
 
 const STANDARD_CATEGORIES = [
@@ -90,10 +90,29 @@ export default function CaseStudiesPage() {
       title: '',
       slug: '',
       summary: '',
+      status: 'PUBLISHED',
       coverImageUrl: 'https://envintcms.s3.ap-south-1.amazonaws.com/images/about-hero.webp',
       categories: ['Climate Action'],
       contentHtml: '<p>Case study problem, solution, and measurable business impact...</p>',
     });
+  };
+
+  const handleToggleStatus = async (slug: string, currentStatus: string) => {
+    try {
+      const res = currentStatus === 'PUBLISHED'
+        ? (confirm(`Unpublish "/impact/${slug}"? It will be hidden from the live site (kept as a draft).`)
+            ? await unpublishImpactAction(slug)
+            : null)
+        : await publishImpactAction(slug);
+      if (!res) return;
+      if (!res.success) {
+        alert(res.error || 'Error updating status');
+        return;
+      }
+      await loadData();
+    } catch (err: any) {
+      alert(err.message || 'Error updating status');
+    }
   };
 
   const handleSave = async (e: React.FormEvent) => {
@@ -245,8 +264,27 @@ export default function CaseStudiesPage() {
                       />
                     ) : null}
                     <div>
-                      <div style={{ fontWeight: 600, fontSize: '0.95rem', color: '#0f172a' }}>
-                        {item.title}
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                        <span style={{ fontWeight: 600, fontSize: '0.95rem', color: '#0f172a' }}>
+                          {item.title}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleToggleStatus(item.slug, item.status || 'PUBLISHED')}
+                          title={item.status === 'PUBLISHED' ? 'Click to unpublish (hide from live site)' : 'Click to publish live'}
+                          style={{
+                            fontSize: '0.7rem',
+                            fontWeight: 600,
+                            color: item.status === 'PUBLISHED' ? '#45b653' : '#f59e0b',
+                            backgroundColor: item.status === 'PUBLISHED' ? 'rgba(69, 182, 83, 0.12)' : '#fffbeb',
+                            padding: '2px 7px',
+                            borderRadius: '20px',
+                            border: 'none',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          ● {item.status || 'PUBLISHED'}
+                        </button>
                       </div>
                       <div style={{ fontSize: '0.8rem', color: '#64748b', marginTop: '2px' }}>
                         <code>/impact/{item.slug}</code>
@@ -268,7 +306,7 @@ export default function CaseStudiesPage() {
 
                   <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
                     <a
-                      href={`https://envintglobal.vercel.app/impact/${item.slug}`}
+                      href={`https://envintglobal.com/impact/${item.slug}`}
                       target="_blank"
                       rel="noopener noreferrer"
                       title="View Live Page"
@@ -620,6 +658,22 @@ export default function CaseStudiesPage() {
                   </div>
                 </div>
 
+                {/* Publish Status */}
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 14px', backgroundColor: '#f8fafc', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
+                  <div>
+                    <div style={{ fontSize: '0.82rem', fontWeight: 700, color: '#0f172a' }}>Publication Status</div>
+                    <div style={{ fontSize: '0.75rem', color: '#64748b' }}>Published case studies appear immediately on envintglobal.com/impact.</div>
+                  </div>
+                  <select
+                    value={editingImpact.status || 'PUBLISHED'}
+                    onChange={(e) => setEditingImpact({ ...editingImpact, status: e.target.value as 'PUBLISHED' | 'DRAFT' })}
+                    style={{ padding: '6px 12px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.84rem', fontWeight: 600, backgroundColor: '#ffffff', color: '#0f172a' }}
+                  >
+                    <option value="PUBLISHED">Published (Live)</option>
+                    <option value="DRAFT">Draft (Hidden)</option>
+                  </select>
+                </div>
+
                 <div>
                   <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, color: '#334155', marginBottom: '4px' }}>
                     Full Story & Outcomes
@@ -659,7 +713,13 @@ export default function CaseStudiesPage() {
                     }}
                   >
                     <Save size={16} />
-                    <span>{isSaving ? 'Saving...' : 'Save Case Study'}</span>
+                    <span>
+                      {isSaving
+                        ? 'Saving...'
+                        : (editingImpact.status || 'PUBLISHED') === 'PUBLISHED'
+                          ? 'Save & Publish'
+                          : 'Save Draft'}
+                    </span>
                   </button>
                 </div>
               </form>

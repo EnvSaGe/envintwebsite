@@ -316,14 +316,8 @@ export default function SettingsPage() {
                 </a>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', color: '#64748b' }}>
-                <span>Vercel Staging:</span>
-                <a href="https://envintglobal.vercel.app" target="_blank" rel="noreferrer" style={{ color: '#2563eb', fontWeight: 600 }}>
-                  envintglobal.vercel.app
-                </a>
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', color: '#64748b' }}>
                 <span>Admin CMS:</span>
-                <span style={{ fontWeight: 600, color: '#0f172a' }}>admin.envintglobal.com (Port 3001)</span>
+                <span style={{ fontWeight: 600, color: '#0f172a' }}>admin.envintglobal.com</span>
               </div>
             </div>
           </div>

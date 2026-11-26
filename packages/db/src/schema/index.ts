@@ -459,9 +459,9 @@ export const pageviews = pgTable('pageviews', {
   referrerSource: varchar('referrer_source', { length: 64 }).notNull().default('direct'),
   // Full referrer URL for drill-down
   referrerUrl: text('referrer_url'),
-  // ISO 3166-1 alpha-2 country code from Vercel edge headers
+  // ISO 3166-1 alpha-2 country code from edge headers
   country: varchar('country', { length: 2 }),
-  // City from Vercel edge headers
+  // City from edge headers
   city: varchar('city', { length: 100 }),
   // "desktop" | "mobile" | "tablet" | "bot"
   deviceType: varchar('device_type', { length: 20 }).notNull().default('desktop'),

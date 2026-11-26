@@ -8,7 +8,7 @@
  * Redis key: preview:{slug}
  * TTL: 10 minutes
  *
- * This solves the multi-instance serverless problem: every Netlify/Vercel
+ * This solves the multi-instance serverless problem: every Netlify
  * function reads from the same Redis database regardless of which instance
  * handled the POST from the admin editor.
  */
