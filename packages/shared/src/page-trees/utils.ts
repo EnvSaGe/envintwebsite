@@ -351,7 +351,7 @@ export function makeParagraph(
     name,
     parentId,
     children: [],
-    content: { html: text, text },
+    content: { html: text },
     styles: {
       fontFamily: 'Neue Montreal, sans-serif',
       fontSize: '18px',

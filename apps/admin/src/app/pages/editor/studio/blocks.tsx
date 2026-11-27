@@ -186,7 +186,10 @@ function escapeHtml(text: string): string {
 
 export function ParagraphPrimitive({ node }: { node: BuilderNode }) {
   const content = node.content || {};
-  const rawHtml = content.html || (content.text ? `<p>${escapeHtml(content.text)}</p>` : '');
+  const rawHtml =
+    typeof content.html === 'string'
+      ? content.html
+      : (content.text ? `<p>${escapeHtml(content.text)}</p>` : '');
   const inlineStyles = elementStylesToCss(node.styles);
 
   if (!rawHtml.trim()) {

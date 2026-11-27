@@ -30,7 +30,10 @@ for (const prop of CSS_PROPERTIES) {
 
 export function ParagraphElement({ node }: { node: BuilderNode }) {
   const content = node.content || {};
-  const rawHtml = content.html || (content.text ? `<p>${content.text}</p>` : '<p></p>');
+  const rawHtml =
+    typeof content.html === 'string'
+      ? (content.html || '<p></p>')
+      : (content.text ? `<p>${content.text}</p>` : '<p></p>');
   const inlineStyles = elementStylesToCss(node.styles);
 
   const cleanHtml = sanitizeHtml(rawHtml, {

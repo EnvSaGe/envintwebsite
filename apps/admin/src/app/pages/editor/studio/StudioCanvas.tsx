@@ -504,14 +504,19 @@ function CanvasNodeRenderer({
       onUpdateContent(node.id, { text });
     } else if (node.type === 'button' && text !== (node.content?.label || '')) {
       onUpdateContent(node.id, { label: text });
-    } else if ((node.type === 'paragraph' || node.type === 'rich-text') && text.trim()) {
-      // Preserve the <p> wrapper so public HTML output stays identical.
-      const html = `<p>${text
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/\n/g, '</p><p>')}</p>`;
-      if (html !== node.content?.html) onUpdateContent(node.id, { html });
+    } else if (node.type === 'paragraph' || node.type === 'rich-text') {
+      // Preserve the <p> wrapper so public HTML output stays identical, and clear any legacy content.text
+      const trimmed = text.trim();
+      const html = trimmed
+        ? `<p>${text
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/\n/g, '</p><p>')}</p>`
+        : '';
+      if (html !== node.content?.html || node.content?.text) {
+        onUpdateContent(node.id, { html, text: '' });
+      }
     }
   };
 
@@ -868,7 +873,9 @@ function NodeContentSwitch({
     case 'rich-text':
       return isEditing ? (
         <InlineTextArea
-          initial={stripParagraphHtml(node.content?.html || '')}
+          initial={stripParagraphHtml(
+            typeof node.content?.html === 'string' ? node.content.html : (node.content?.text || '')
+          )}
           semantics="paragraph"
           onCommit={onCommitInlineEdit}
           onCancel={() => onSetInlineEdit(null)}

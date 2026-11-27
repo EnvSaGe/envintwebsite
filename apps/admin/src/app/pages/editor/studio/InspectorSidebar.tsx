@@ -584,7 +584,10 @@ function ContentPanel({
 
     case 'paragraph':
     case 'rich-text': {
-      const rawHtml = node.content?.html || (node.content?.text ? `<p>${escapeHtml(node.content.text)}</p>` : '');
+      const rawHtml =
+        typeof node.content?.html === 'string'
+          ? node.content.html
+          : (node.content?.text ? `<p>${escapeHtml(node.content.text)}</p>` : '');
       const hasCustomLayoutMarkup = /<(div|svg|section|button|iframe|table|form|input)\b/i.test(rawHtml);
 
       if (hasCustomLayoutMarkup) {
@@ -594,7 +597,7 @@ function ContentPanel({
               <textarea
                 rows={8}
                 value={rawHtml}
-                onChange={(e) => onUpdateContent(node.id, { html: e.target.value })}
+                onChange={(e) => onUpdateContent(node.id, { html: e.target.value, text: '' })}
                 className="w-full resize-y rounded-lg border border-slate-700/80 bg-slate-950 px-2.5 py-1.5 font-mono text-[10px] leading-relaxed text-slate-100 shadow-inner transition focus:border-emerald-500 focus:outline-none"
               />
             </FieldRow>
@@ -609,7 +612,7 @@ function ContentPanel({
             <RichTextEditor
               key={node.id}
               value={rawHtml}
-              onChange={(html) => onUpdateContent(node.id, { html })}
+              onChange={(html) => onUpdateContent(node.id, { html, text: '' })}
               theme="dark"
               compact
               minHeight={180}
