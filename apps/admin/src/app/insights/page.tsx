@@ -208,7 +208,7 @@ export default function InsightsPage() {
     <div style={{ display: 'flex', minHeight: '100vh', backgroundColor: '#f8fafc' }}>
       <Sidebar currentPath="/insights" />
 
-      <main style={{ flex: 1, padding: '40px 48px', maxWidth: '1200px' }}>
+      <main style={{ flex: 1, minWidth: 0, width: '100%', padding: '32px 36px' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '32px' }}>
           <div>
             <h1 style={{ fontSize: '1.85rem', fontWeight: 800, letterSpacing: '-0.03em', color: '#0f172a', margin: 0 }}>
@@ -268,18 +268,20 @@ export default function InsightsPage() {
         </div>
 
         {/* Articles Table */}
-        <div style={{ backgroundColor: '#ffffff', borderRadius: '12px', border: '1px solid #e2e8f0', overflow: 'hidden', boxShadow: '0 1px 3px rgba(0,0,0,0.04)' }}>
+        <div style={{ backgroundColor: '#ffffff', borderRadius: '12px', border: '1px solid #e2e8f0', overflowX: 'auto', boxShadow: '0 1px 3px rgba(0,0,0,0.04)' }}>
           <div style={{
             display: 'grid',
-            gridTemplateColumns: '3fr 1.5fr 1fr 1.5fr',
+            gridTemplateColumns: 'minmax(280px, 2.8fr) minmax(180px, 1.3fr) minmax(135px, 0.9fr) auto',
+            columnGap: '20px',
             padding: '14px 24px',
             backgroundColor: '#f8fafc',
             borderBottom: '1px solid #e2e8f0',
-            fontSize: '0.8rem',
+            fontSize: '0.78rem',
             fontWeight: 700,
             color: '#64748b',
             textTransform: 'uppercase',
-            letterSpacing: '0.05em'
+            letterSpacing: '0.05em',
+            minWidth: '920px',
           }}>
             <div>Article Title & URL</div>
             <div>Categories</div>
@@ -296,12 +298,15 @@ export default function InsightsPage() {
               {filtered.map((item, index) => (
                 <div
                   key={item.slug || index}
+                  className="admin-table-row"
                   style={{
                     display: 'grid',
-                    gridTemplateColumns: '3fr 1.5fr 1fr 1.5fr',
+                    gridTemplateColumns: 'minmax(280px, 2.8fr) minmax(180px, 1.3fr) minmax(135px, 0.9fr) auto',
+                    columnGap: '20px',
                     padding: '16px 24px',
                     alignItems: 'center',
-                    borderBottom: index < filtered.length - 1 ? '1px solid #f1f5f9' : 'none'
+                    borderBottom: index < filtered.length - 1 ? '1px solid #f1f5f9' : 'none',
+                    minWidth: '920px',
                   }}
                 >
                   <div>
@@ -375,16 +380,17 @@ export default function InsightsPage() {
                     <Link
                       href={`/pages/editor?slug=/${item.slug}`}
                       style={{
-                        display: 'flex',
+                        display: 'inline-flex',
                         alignItems: 'center',
                         gap: '6px',
-                        padding: '6px 12px',
+                        padding: '7px 13px',
                         backgroundColor: '#004E35',
                         color: '#ffffff',
                         borderRadius: '6px',
                         fontSize: '0.82rem',
                         fontWeight: 600,
                         textDecoration: 'none',
+                        whiteSpace: 'nowrap',
                         boxShadow: '0 1px 3px rgba(0,78,53,0.25)'
                       }}
                       title="Open in Cutting-Edge Visual Studio Canvas Editor"
@@ -396,15 +402,16 @@ export default function InsightsPage() {
                     <button
                       onClick={() => setEditingArticle(item)}
                       style={{
-                        display: 'flex',
+                        display: 'inline-flex',
                         alignItems: 'center',
                         gap: '6px',
-                        padding: '6px 12px',
+                        padding: '7px 13px',
                         backgroundColor: '#0f172a',
                         color: '#ffffff',
                         borderRadius: '6px',
                         fontSize: '0.82rem',
-                        fontWeight: 600
+                        fontWeight: 600,
+                        whiteSpace: 'nowrap',
                       }}
                       title="Edit metadata & summary"
                     >

@@ -13,6 +13,7 @@ import localImpacts from '@/data/impacts.json';
 
 export type AuditIssueCode =
   | 'broken_link'
+  | 'redirected_link'
   | 'missing_seo_title'
   | 'seo_title_long'
   | 'missing_seo_description'
@@ -46,6 +47,7 @@ export interface AuditReport {
     itemsWithIssues: number;
     healthScorePct: number;
     brokenLinksCount: number;
+    redirectedLinksCount: number;
     missingSeoCount: number;
     missingMediaOrCategoryCount: number;
     auditedAt: string;
@@ -59,39 +61,51 @@ const STATIC_LIVE_ROUTES = new Set([
   '/',
   '/about',
   '/about-us',
+  '/behind-the-buzz',
+  '/careers',
+  '/careers-at-envint',
+  '/case-studies',
+  '/climate-action',
   '/connect',
+  '/connect-gbc2024',
   '/contact',
   '/contact-us',
-  '/impact',
-  '/case-studies',
+  '/cookie-policy',
+  '/disclaimer',
   '/enviki',
   '/envision',
-  '/behind-the-buzz',
-  '/how-to-articles',
-  '/glossary-zone',
-  '/insights',
-  '/team',
-  '/leadership',
-  '/services',
-  '/careers',
-  '/privacy-policy',
-  '/terms-of-use',
-  '/terms-and-conditions',
-  '/cookie-policy',
+  '/esq',
   '/events',
   '/gbc',
+  '/glossary-zone',
+  '/how-to-articles',
+  '/impact',
+  '/insights',
+  '/leadership',
+  '/mapsense',
+  '/member',
+  '/privacy-policy',
+  '/responsible-investment',
   '/search',
+  '/services',
+  '/sustainability-integration',
+  '/team',
+  '/terms-and-conditions',
+  '/terms-of-use',
 ]);
 
 const ALLOWED_DYNAMIC_PREFIXES = [
-  '/category/',
-  '/tag/',
-  '/sector/',
-  '/theme/',
   '/author/',
+  '/category/',
+  '/member/',
+  '/sector/',
+  '/service/',
+  '/services/',
+  '/sub-service/',
+  '/tag/',
+  '/theme/',
   '/wp-content/',
   '/api/',
-  '/services/',
 ];
 
 function normalizeRoutePath(raw: string): string {
@@ -160,6 +174,73 @@ function isAssetPath(p: string): boolean {
   return /\.(pdf|png|jpe?g|webp|svg|gif|ico|xml|txt|zip|docx?|xlsx?|pptx?)$/i.test(p);
 }
 
+interface HttpProbeResult {
+  kind: 'ok' | 'redirect' | 'broken';
+  status?: number;
+  redirectTo?: string;
+}
+
+async function probeLiveInternalPath(normPath: string): Promise<HttpProbeResult> {
+  // Always probe with trailing slash to match Next.js trailingSlash: true on envintglobal.com
+  const probeUrl = `${SITE_BASE}${normPath === '/' ? '/' : `${normPath}/`}`;
+  try {
+    let res = await fetch(probeUrl, {
+      method: 'HEAD',
+      redirect: 'manual',
+      signal: AbortSignal.timeout(4000),
+    });
+    if (res.status === 405) {
+      res = await fetch(probeUrl, {
+        method: 'GET',
+        redirect: 'manual',
+        signal: AbortSignal.timeout(4000),
+      });
+    }
+
+    if (res.status >= 200 && res.status < 300) {
+      return { kind: 'ok', status: res.status };
+    }
+
+    if (res.status >= 300 && res.status < 400) {
+      const location = (res.headers.get('location') || '').trim();
+      const targetNorm = location
+        ? normalizeRoutePath(location.replace(/^https?:\/\/(?:www\.)?envintglobal\.com/i, ''))
+        : '';
+      // If redirect only normalizes trailing slash to the exact same path, treat as OK
+      if (targetNorm && targetNorm === normPath) {
+        return { kind: 'ok', status: 200 };
+      }
+      return {
+        kind: 'redirect',
+        status: res.status,
+        redirectTo: location || undefined,
+      };
+    }
+
+    return { kind: 'broken', status: res.status };
+  } catch {
+    return { kind: 'broken' };
+  }
+}
+
+async function verifyUnknownPaths(paths: Set<string>): Promise<Map<string, HttpProbeResult>> {
+  const results = new Map<string, HttpProbeResult>();
+  const list = Array.from(paths).slice(0, 40);
+  const CONCURRENCY = 8;
+
+  for (let i = 0; i < list.length; i += CONCURRENCY) {
+    const batch = list.slice(i, i + CONCURRENCY);
+    const settled = await Promise.all(
+      batch.map(async (p) => [p, await probeLiveInternalPath(p)] as const)
+    );
+    for (const [p, result] of settled) {
+      results.set(p, result);
+    }
+  }
+
+  return results;
+}
+
 export async function runContentHealthAudit(): Promise<{
   success: boolean;
   report?: AuditReport;
@@ -206,26 +287,21 @@ export async function runContentHealthAudit(): Promise<{
       validRoutes.add(normalizeRoutePath(`/${svc.slug}`));
     }
 
-    const checkBrokenLinks = (rawLinks: string[], selfPath: string): AuditIssue[] => {
-      const brokenSet = new Set<string>();
+    const collectUnknownLinks = (rawLinks: string[], selfPath: string): string[] => {
+      const unknownSet = new Set<string>();
       for (const raw of rawLinks) {
         const norm = normalizeRoutePath(raw);
         if (norm === selfPath) continue;
         if (isAssetPath(norm)) continue;
         if (validRoutes.has(norm)) continue;
         if (ALLOWED_DYNAMIC_PREFIXES.some((prefix) => norm.startsWith(prefix))) continue;
-        brokenSet.add(norm);
+        unknownSet.add(norm);
       }
-      return Array.from(brokenSet).map((brokenPath) => ({
-        code: 'broken_link' as const,
-        severity: 'error' as const,
-        category: 'links' as const,
-        message: `Broken internal link: ${brokenPath}`,
-        detail: brokenPath,
-      }));
+      return Array.from(unknownSet);
     };
 
-    const auditedItems: AuditedContentItem[] = [];
+    const auditedItems: Array<AuditedContentItem & { _unknownLinks: string[] }> = [];
+    const allUnknownLinkPaths = new Set<string>();
     const coveredPagePaths = new Set<string>();
 
     // 1. Audit Published Insights
@@ -264,7 +340,8 @@ export async function runContentHealthAudit(): Promise<{
         ...extractInternalLinksFromHtml(ins.contentHtml || ''),
         ...extractInternalLinksFromBlocks(linkedPage?.publishedBlocks || linkedPage?.draftBlocks),
       ];
-      issues.push(...checkBrokenLinks(links, itemPath));
+      const unknownLinks = collectUnknownLinks(links, itemPath);
+      for (const u of unknownLinks) allUnknownLinkPaths.add(u);
 
       auditedItems.push({
         id: `insight:${ins.id}`,
@@ -275,6 +352,7 @@ export async function runContentHealthAudit(): Promise<{
         liveUrl: `${SITE_BASE}${itemPath}`,
         updatedAt: ins.updatedAt ? new Date(ins.updatedAt).toISOString().slice(0, 10) : null,
         issues,
+        _unknownLinks: unknownLinks,
       });
     }
 
@@ -323,7 +401,8 @@ export async function runContentHealthAudit(): Promise<{
         ...extractInternalLinksFromHtml(imp.contentHtml || ''),
         ...extractInternalLinksFromBlocks(linkedPage?.publishedBlocks || linkedPage?.draftBlocks),
       ];
-      issues.push(...checkBrokenLinks(links, itemPath));
+      const unknownLinks = collectUnknownLinks(links, itemPath);
+      for (const u of unknownLinks) allUnknownLinkPaths.add(u);
 
       auditedItems.push({
         id: `impact:${imp.id}`,
@@ -334,6 +413,7 @@ export async function runContentHealthAudit(): Promise<{
         liveUrl: `${SITE_BASE}${itemPath}`,
         updatedAt: imp.updatedAt ? new Date(imp.updatedAt).toISOString().slice(0, 10) : null,
         issues,
+        _unknownLinks: unknownLinks,
       });
     }
 
@@ -360,7 +440,8 @@ export async function runContentHealthAudit(): Promise<{
       }
 
       const links = extractInternalLinksFromBlocks(p.publishedBlocks || p.draftBlocks || p.contentBlocks);
-      issues.push(...checkBrokenLinks(links, itemPath));
+      const unknownLinks = collectUnknownLinks(links, itemPath);
+      for (const u of unknownLinks) allUnknownLinkPaths.add(u);
 
       auditedItems.push({
         id: `page:${p.id}`,
@@ -371,8 +452,46 @@ export async function runContentHealthAudit(): Promise<{
         liveUrl: `${SITE_BASE}${itemPath === '/' ? '' : itemPath}`,
         updatedAt: p.updatedAt ? new Date(p.updatedAt).toISOString().slice(0, 10) : null,
         issues,
+        _unknownLinks: unknownLinks,
       });
     }
+
+    // 4. Live HTTP verification for unknown internal links — accurately separates 404 Broken vs 301 Redirect vs 200 OK
+    const probedResults =
+      allUnknownLinkPaths.size > 0
+        ? await verifyUnknownPaths(allUnknownLinkPaths)
+        : new Map<string, HttpProbeResult>();
+
+    const finalItems: AuditedContentItem[] = auditedItems.map(({ _unknownLinks, ...item }) => {
+      const linkIssues: AuditIssue[] = [];
+      for (const uPath of _unknownLinks) {
+        const probe = probedResults.get(uPath);
+        if (probe?.kind === 'ok') continue;
+        if (probe?.kind === 'redirect') {
+          linkIssues.push({
+            code: 'redirected_link',
+            severity: 'warning',
+            category: 'links',
+            message: probe.redirectTo
+              ? `${probe.status || 301} Redirect: ${uPath} → ${probe.redirectTo}`
+              : `${probe.status || 301} Redirected link: ${uPath}`,
+            detail: probe.redirectTo || uPath,
+          });
+        } else {
+          linkIssues.push({
+            code: 'broken_link',
+            severity: 'error',
+            category: 'links',
+            message: `Broken internal link (${probe?.status || '404'}): ${uPath}`,
+            detail: uPath,
+          });
+        }
+      }
+      return {
+        ...item,
+        issues: [...linkIssues, ...item.issues],
+      };
+    });
 
     // Sort: most severe items first
     const severityRank = (item: AuditedContentItem) => {
@@ -381,19 +500,21 @@ export async function runContentHealthAudit(): Promise<{
       if (item.issues.length > 0) return 2;
       return 3;
     };
-    auditedItems.sort((a, b) => severityRank(a) - severityRank(b) || b.issues.length - a.issues.length);
+    finalItems.sort((a, b) => severityRank(a) - severityRank(b) || b.issues.length - a.issues.length);
 
-    const totalChecked = auditedItems.length;
-    const healthyCount = auditedItems.filter((i) => i.issues.length === 0).length;
+    const totalChecked = finalItems.length;
+    const healthyCount = finalItems.filter((i) => i.issues.length === 0).length;
     const itemsWithIssues = totalChecked - healthyCount;
     const healthScorePct = totalChecked > 0 ? Math.round((healthyCount / totalChecked) * 100) : 100;
 
     let brokenLinksCount = 0;
+    let redirectedLinksCount = 0;
     let missingSeoCount = 0;
     let missingMediaOrCategoryCount = 0;
-    for (const item of auditedItems) {
+    for (const item of finalItems) {
       for (const issue of item.issues) {
-        if (issue.category === 'links') brokenLinksCount += 1;
+        if (issue.code === 'broken_link') brokenLinksCount += 1;
+        else if (issue.code === 'redirected_link') redirectedLinksCount += 1;
         else if (issue.category === 'seo') missingSeoCount += 1;
         else if (issue.category === 'media') missingMediaOrCategoryCount += 1;
       }
@@ -408,11 +529,12 @@ export async function runContentHealthAudit(): Promise<{
           itemsWithIssues,
           healthScorePct,
           brokenLinksCount,
+          redirectedLinksCount,
           missingSeoCount,
           missingMediaOrCategoryCount,
           auditedAt: new Date().toISOString(),
         },
-        items: auditedItems,
+        items: finalItems,
       },
     };
   } catch (err: any) {

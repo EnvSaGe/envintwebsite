@@ -31,7 +31,7 @@ import {
   BarChart2, Globe, Users, Eye, TrendingUp, TrendingDown, Bot, Zap, ArrowUpRight,
   Monitor, Smartphone, Tablet, RefreshCw, Activity, MessageSquare,
   Search, ExternalLink, ChevronDown, AlertCircle, Sparkles, Calendar,
-  Download, Copy, Check, Lightbulb, ShieldAlert, Printer, Target, Inbox, ChevronRight
+  Download, Copy, Check, Lightbulb, ShieldAlert, Printer, Target, Inbox, ChevronRight, Clock, CheckCircle2
 } from 'lucide-react';
 import Link from 'next/link';
 import { DailyTrendChart } from './DailyTrendChart';
@@ -139,11 +139,23 @@ interface AnalyticsData {
 }
 
 interface AiBriefingPayload {
+  rangeKey?: string;
+  rangeLabel?: string;
+  startDate?: string | null;
+  endDate?: string | null;
+  isExactRangeMatch?: boolean;
   briefing: {
     headline: string;
+    executiveSummary?: string;
     highlights: string[];
+    leadAndConversion?: string[];
     opportunities: string[];
     watchouts: string[];
+    priorityActions?: Array<{
+      owner: string;
+      action: string;
+      impact: 'High' | 'Medium';
+    }>;
   };
   meta: {
     provider: 'openrouter' | 'gemini';
@@ -152,6 +164,7 @@ interface AiBriefingPayload {
     fallbackUsed: boolean;
     latencyMs: number;
     generatedAt: string;
+    generatedBy?: string;
   };
 }
 
@@ -357,14 +370,20 @@ export default function AnalyticsPage() {
   const [activeTab, setActiveTab] = useState<'overview' | 'funnel' | 'live' | 'ai' | 'pages' | 'audience'>('overview');
   const [drilldownPage, setDrilldownPage] = useState<{ path: string; pageTitle?: string | null } | null>(null);
   const [aiBriefing, setAiBriefing] = useState<AiBriefingPayload | null>(null);
+  const [aiQuota, setAiQuota] = useState<{ used: number; limit: number; remaining: number } | null>(null);
+  const [confirmRegenerate, setConfirmRegenerate] = useState(false);
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
   const [copiedBriefing, setCopiedBriefing] = useState(false);
 
+  const activeRangeKey =
+    rangeMode === 'custom'
+      ? `custom:${appliedRange.startDate}:${appliedRange.endDate}`
+      : `preset:${days}`;
+
   const fetchData = useCallback(async () => {
     setLoading(true);
     setError(null);
-    setAiBriefing(null);
     setAiError(null);
     try {
       const query =
@@ -387,6 +406,33 @@ export default function AnalyticsPage() {
   }, [rangeMode, days, appliedRange.startDate, appliedRange.endDate]);
 
   useEffect(() => { fetchData(); }, [fetchData]);
+
+  // Automatically restore persisted AI Executive Briefing from DB so navigating away & returning keeps it intact
+  useEffect(() => {
+    let cancelled = false;
+    const loadSavedBriefing = async () => {
+      try {
+        const res = await fetch(`/api/analytics/ai-summary?rangeKey=${encodeURIComponent(activeRangeKey)}`);
+        if (!res.ok) return;
+        const json = await res.json();
+        if (!cancelled) {
+          if (json?.quota) setAiQuota(json.quota);
+          if (json?.saved) {
+            setAiBriefing({
+              ...(json.saved as AiBriefingPayload),
+              isExactRangeMatch: Boolean(json.isExactRangeMatch),
+            });
+          }
+        }
+      } catch {
+        /* ignore cache restore errors */
+      }
+    };
+    loadSavedBriefing();
+    return () => {
+      cancelled = true;
+    };
+  }, [activeRangeKey]);
 
   const handleApplyCustomRange = () => {
     if (!draftStartDate || !draftEndDate) {
@@ -429,6 +475,7 @@ export default function AnalyticsPage() {
 
   const handleGenerateBriefing = async () => {
     if (!data) return;
+    setConfirmRegenerate(false);
     setAiLoading(true);
     setAiError(null);
     try {
@@ -436,9 +483,11 @@ export default function AnalyticsPage() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          rangeKey: activeRangeKey,
           rangeLabel: activeRangeLabel,
           summary: data.summary,
           comparison: data.comparison,
+          funnel: data.funnel,
           topPages: data.topPages,
           topCountries: data.topCountries,
           referrerSources: data.referrerSources,
@@ -449,10 +498,14 @@ export default function AnalyticsPage() {
         }),
       });
       const json = await res.json();
+      if (json?.quota) setAiQuota(json.quota);
       if (!res.ok) {
         throw new Error(json?.error || `HTTP ${res.status}`);
       }
-      setAiBriefing(json as AiBriefingPayload);
+      setAiBriefing({
+        ...(json as AiBriefingPayload),
+        isExactRangeMatch: true,
+      });
     } catch (e: any) {
       setAiError(e?.message || 'Could not generate AI briefing. Please try again.');
     } finally {
@@ -460,19 +513,58 @@ export default function AnalyticsPage() {
     }
   };
 
+  const handleRequestBriefing = () => {
+    if (!data || aiLoading) return;
+    if (aiQuota && aiQuota.remaining <= 0) {
+      setAiError(`Daily limit reached (${aiQuota.limit}/${aiQuota.limit} briefings used today). Resets at midnight IST.`);
+      return;
+    }
+    if (aiBriefing) {
+      setConfirmRegenerate(true);
+      return;
+    }
+    void handleGenerateBriefing();
+  };
+
+  const formatGeneratedAt = (iso?: string) => {
+    if (!iso) return '';
+    try {
+      return new Intl.DateTimeFormat('en-IN', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      }).format(new Date(iso));
+    } catch {
+      return iso;
+    }
+  };
+
   const handleCopyBriefing = async () => {
     if (!aiBriefing) return;
-    const { headline, highlights, opportunities, watchouts } = aiBriefing.briefing;
+    const { headline, executiveSummary, highlights, leadAndConversion, opportunities, watchouts, priorityActions } = aiBriefing.briefing;
+    const timeframeText =
+      aiBriefing.startDate && aiBriefing.endDate
+        ? `${aiBriefing.rangeLabel || activeRangeLabel} (${fmtShortRangeDate(aiBriefing.startDate)} – ${fmtShortRangeDate(aiBriefing.endDate)})`
+        : aiBriefing.rangeLabel || activeRangeLabel;
     const text = [
-      `Envint Analytics Briefing (${activeRangeLabel})`,
+      `Envint Executive Analytics Briefing — ${timeframeText}`,
+      `Generated: ${formatGeneratedAt(aiBriefing.meta.generatedAt)}`,
+      '',
       headline,
+      ...(executiveSummary ? [executiveSummary] : []),
       '',
-      'Key Highlights:',
+      'Key Performance Highlights:',
       ...highlights.map((h) => `- ${h}`),
+      ...(leadAndConversion?.length ? ['', 'Lead Funnel & Conversions:', ...leadAndConversion.map((l) => `- ${l}`)] : []),
       '',
-      'Opportunities:',
+      'Actionable Growth Opportunities:',
       ...opportunities.map((o) => `- ${o}`),
       ...(watchouts.length ? ['', 'Watchouts:', ...watchouts.map((w) => `- ${w}`)] : []),
+      ...(priorityActions?.length
+        ? ['', 'Priority Next Actions:', ...priorityActions.map((a) => `- [${a.owner} · ${a.impact}] ${a.action}`)]
+        : []),
     ].join('\n');
     try {
       await navigator.clipboard.writeText(text);
@@ -574,7 +666,7 @@ export default function AnalyticsPage() {
     <div style={{ display: 'flex', minHeight: '100vh', backgroundColor: '#f8fafc' }}>
       <Sidebar currentPath="/analytics" />
 
-      <main style={{ flex: 1, padding: '40px 48px', maxWidth: '1300px', overflowX: 'hidden' }}>
+      <main style={{ flex: 1, minWidth: 0, width: '100%', padding: '32px 36px', overflowX: 'hidden' }}>
 
         {/* Header */}
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '32px' }}>
@@ -789,7 +881,7 @@ export default function AnalyticsPage() {
         )}
 
         {/* ── Stat Cards ───────────────────────────────────────────── */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '18px', marginBottom: '24px' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '18px', marginBottom: '24px' }}>
           {[
             {
               label: 'Unique Visitors',
@@ -903,11 +995,13 @@ export default function AnalyticsPage() {
               </div>
               <div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                  <h2 style={{ fontSize: '0.98rem', fontWeight: 700, margin: 0, color: '#ffffff' }}>
+                  <h2 style={{ fontSize: '1rem', fontWeight: 700, margin: 0, color: '#ffffff' }}>
                     AI Executive Briefing
                   </h2>
-                  <span style={{ fontSize: '0.7rem', fontWeight: 600, padding: '2px 8px', borderRadius: '9999px', backgroundColor: 'rgba(56, 189, 248, 0.16)', color: '#7dd3fc' }}>
-                    {activeRangeLabel}
+                  <span style={{ fontSize: '0.7rem', fontWeight: 600, padding: '2px 9px', borderRadius: '9999px', backgroundColor: 'rgba(56, 189, 248, 0.16)', color: '#7dd3fc' }}>
+                    {aiBriefing
+                      ? `${aiBriefing.rangeLabel || activeRangeLabel}${aiBriefing.startDate && aiBriefing.endDate ? ` (${fmtShortRangeDate(aiBriefing.startDate)} – ${fmtShortRangeDate(aiBriefing.endDate)})` : ''}`
+                      : activeRangeLabel}
                   </span>
                   {aiBriefing?.meta && (
                     <span
@@ -927,13 +1021,40 @@ export default function AnalyticsPage() {
                     </span>
                   )}
                 </div>
-                <p style={{ fontSize: '0.78rem', color: '#cbd5e1', margin: '3px 0 0' }}>
-                  Instant data-backed summary, growth opportunities, and watchouts for leadership.
+                <p style={{ fontSize: '0.77rem', color: '#cbd5e1', margin: '4px 0 0', display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                  {aiBriefing?.meta?.generatedAt ? (
+                    <>
+                      <Clock size={12} color="#94a3b8" />
+                      <span>
+                        Last generated: <strong style={{ color: '#e2e8f0' }}>{formatGeneratedAt(aiBriefing.meta.generatedAt)}</strong>
+                        {aiBriefing.meta.generatedBy ? ` by ${aiBriefing.meta.generatedBy}` : ''} · Persisted for your team across sessions
+                      </span>
+                    </>
+                  ) : (
+                    <span>Board-ready synthesis of traffic, lead funnel conversions, geographies, AI search referrals, and priority actions.</span>
+                  )}
                 </p>
               </div>
             </div>
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+              {aiQuota && (
+                <span
+                  title="Daily AI Executive Briefing quota (resets at midnight IST)"
+                  style={{
+                    fontSize: '0.72rem',
+                    fontWeight: 600,
+                    padding: '4px 9px',
+                    borderRadius: '999px',
+                    backgroundColor: aiQuota.remaining === 0 ? 'rgba(239, 68, 68, 0.2)' : 'rgba(255, 255, 255, 0.08)',
+                    border: `1px solid ${aiQuota.remaining === 0 ? 'rgba(248, 113, 113, 0.45)' : 'rgba(148, 163, 184, 0.25)'}`,
+                    color: aiQuota.remaining === 0 ? '#fecaca' : '#cbd5e1',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  {aiQuota.remaining}/{aiQuota.limit} left today
+                </span>
+              )}
               {aiBriefing && (
                 <button
                   type="button"
@@ -958,8 +1079,8 @@ export default function AnalyticsPage() {
               )}
               <button
                 type="button"
-                onClick={handleGenerateBriefing}
-                disabled={aiLoading || loading || !data}
+                onClick={handleRequestBriefing}
+                disabled={aiLoading || loading || !data || (aiQuota !== null && aiQuota.remaining <= 0)}
                 style={{
                   display: 'inline-flex',
                   alignItems: 'center',
@@ -971,16 +1092,70 @@ export default function AnalyticsPage() {
                   color: '#022c22',
                   fontSize: '0.82rem',
                   fontWeight: 700,
-                  cursor: aiLoading || loading || !data ? 'not-allowed' : 'pointer',
-                  opacity: aiLoading || loading || !data ? 0.65 : 1,
+                  cursor: aiLoading || loading || !data || (aiQuota !== null && aiQuota.remaining <= 0) ? 'not-allowed' : 'pointer',
+                  opacity: aiLoading || loading || !data || (aiQuota !== null && aiQuota.remaining <= 0) ? 0.55 : 1,
                   boxShadow: '0 2px 10px rgba(16, 185, 129, 0.3)',
                 }}
               >
                 <Sparkles size={14} style={{ animation: aiLoading ? 'spin 1.2s linear infinite' : 'none' }} />
-                <span>{aiLoading ? 'Analyzing metrics…' : aiBriefing ? 'Regenerate Briefing' : 'Generate AI Briefing'}</span>
+                <span>
+                  {aiLoading
+                    ? 'Analyzing metrics…'
+                    : aiQuota !== null && aiQuota.remaining <= 0
+                      ? 'Daily Limit Reached (15/15)'
+                      : aiBriefing && aiBriefing.isExactRangeMatch === false
+                        ? `Generate for ${activeRangeLabel}`
+                        : aiBriefing
+                          ? 'Regenerate Briefing'
+                          : 'Generate AI Briefing'}
+                </span>
               </button>
             </div>
           </div>
+
+          {confirmRegenerate && aiBriefing && (
+            <div style={{ marginTop: '14px', padding: '12px 14px', borderRadius: '10px', backgroundColor: 'rgba(245, 158, 11, 0.16)', border: '1px solid rgba(251, 191, 36, 0.45)', color: '#fef3c7', fontSize: '0.8rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '12px' }}>
+              <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px', flex: 1, minWidth: '240px', lineHeight: 1.45 }}>
+                <AlertCircle size={16} color="#fbbf24" style={{ flexShrink: 0, marginTop: '2px' }} />
+                <span>
+                  Generating a new briefing will <strong>permanently replace</strong> the currently saved summary for{' '}
+                  <strong>{aiBriefing.rangeLabel || activeRangeLabel}</strong>. Please <strong>Copy</strong> or export a <strong>PDF Report</strong> first if you want to keep a copy.
+                </span>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+                <button
+                  type="button"
+                  onClick={handleCopyBriefing}
+                  style={{ padding: '6px 11px', borderRadius: '6px', border: '1px solid rgba(251, 191, 36, 0.45)', backgroundColor: 'rgba(255,255,255,0.08)', color: '#fef3c7', fontSize: '0.75rem', fontWeight: 600, cursor: 'pointer' }}
+                >
+                  {copiedBriefing ? 'Copied ✓' : 'Copy Current'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmRegenerate(false)}
+                  style={{ padding: '6px 11px', borderRadius: '6px', border: '1px solid rgba(148, 163, 184, 0.35)', backgroundColor: 'transparent', color: '#e2e8f0', fontSize: '0.75rem', fontWeight: 600, cursor: 'pointer' }}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={handleGenerateBriefing}
+                  style={{ padding: '6px 13px', borderRadius: '6px', border: 'none', backgroundColor: '#f59e0b', color: '#0f172a', fontSize: '0.75rem', fontWeight: 700, cursor: 'pointer' }}
+                >
+                  Replace &amp; Generate
+                </button>
+              </div>
+            </div>
+          )}
+
+          {aiBriefing && aiBriefing.isExactRangeMatch === false && (
+            <div style={{ marginTop: '12px', padding: '8px 12px', borderRadius: '8px', backgroundColor: 'rgba(245, 158, 11, 0.14)', border: '1px solid rgba(251, 191, 36, 0.35)', color: '#fde68a', fontSize: '0.76rem', display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <AlertCircle size={14} />
+              <span>
+                Showing saved briefing from <strong>{aiBriefing.rangeLabel}</strong>. Click <strong>Generate for {activeRangeLabel}</strong> to analyze the currently selected timeframe.
+              </span>
+            </div>
+          )}
 
           {aiError && (
             <div style={{ marginTop: '14px', padding: '10px 14px', borderRadius: '8px', backgroundColor: 'rgba(239, 68, 68, 0.16)', border: '1px solid rgba(248, 113, 113, 0.35)', color: '#fecaca', fontSize: '0.8rem', display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -990,18 +1165,26 @@ export default function AnalyticsPage() {
           )}
 
           {aiBriefing && (
-            <div style={{ marginTop: '18px', paddingTop: '16px', borderTop: '1px solid rgba(148, 163, 184, 0.2)' }}>
-              <p style={{ fontSize: '0.96rem', fontWeight: 700, color: '#ffffff', margin: '0 0 14px', lineHeight: 1.45 }}>
-                {aiBriefing.briefing.headline}
-              </p>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '14px' }}>
+            <div style={{ marginTop: '18px', paddingTop: '16px', borderTop: '1px solid rgba(148, 163, 184, 0.2)', display: 'flex', flexDirection: 'column', gap: '14px' }}>
+              <div>
+                <p style={{ fontSize: '1rem', fontWeight: 700, color: '#ffffff', margin: 0, lineHeight: 1.45 }}>
+                  {aiBriefing.briefing.headline}
+                </p>
+                {aiBriefing.briefing.executiveSummary && (
+                  <p style={{ fontSize: '0.84rem', color: '#cbd5e1', margin: '6px 0 0', lineHeight: 1.6 }}>
+                    {aiBriefing.briefing.executiveSummary}
+                  </p>
+                )}
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '14px' }}>
                 {aiBriefing.briefing.highlights.length > 0 && (
-                  <div style={{ backgroundColor: 'rgba(255, 255, 255, 0.05)', borderRadius: '10px', padding: '14px 16px', border: '1px solid rgba(52, 211, 153, 0.2)' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.76rem', fontWeight: 700, color: '#6ee7b7', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: '8px' }}>
+                  <div style={{ backgroundColor: 'rgba(255, 255, 255, 0.05)', borderRadius: '10px', padding: '15px 17px', border: '1px solid rgba(52, 211, 153, 0.22)' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.75rem', fontWeight: 700, color: '#6ee7b7', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: '9px' }}>
                       <TrendingUp size={13} />
-                      <span>Key Highlights</span>
+                      <span>Key Performance Highlights</span>
                     </div>
-                    <ul style={{ margin: 0, paddingLeft: '16px', display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '0.81rem', color: '#e2e8f0', lineHeight: 1.45 }}>
+                    <ul style={{ margin: 0, paddingLeft: '16px', display: 'flex', flexDirection: 'column', gap: '7px', fontSize: '0.82rem', color: '#e2e8f0', lineHeight: 1.5 }}>
                       {aiBriefing.briefing.highlights.map((item, idx) => (
                         <li key={idx}>{item}</li>
                       ))}
@@ -1009,13 +1192,27 @@ export default function AnalyticsPage() {
                   </div>
                 )}
 
-                {aiBriefing.briefing.opportunities.length > 0 && (
-                  <div style={{ backgroundColor: 'rgba(255, 255, 255, 0.05)', borderRadius: '10px', padding: '14px 16px', border: '1px solid rgba(56, 189, 248, 0.22)' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.76rem', fontWeight: 700, color: '#7dd3fc', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: '8px' }}>
-                      <Lightbulb size={13} />
-                      <span>Actionable Opportunities</span>
+                {aiBriefing.briefing.leadAndConversion && aiBriefing.briefing.leadAndConversion.length > 0 && (
+                  <div style={{ backgroundColor: 'rgba(255, 255, 255, 0.05)', borderRadius: '10px', padding: '15px 17px', border: '1px solid rgba(167, 139, 250, 0.28)' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.75rem', fontWeight: 700, color: '#c4b5fd', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: '9px' }}>
+                      <Target size={13} />
+                      <span>Lead Funnel &amp; Conversions</span>
                     </div>
-                    <ul style={{ margin: 0, paddingLeft: '16px', display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '0.81rem', color: '#e2e8f0', lineHeight: 1.45 }}>
+                    <ul style={{ margin: 0, paddingLeft: '16px', display: 'flex', flexDirection: 'column', gap: '7px', fontSize: '0.82rem', color: '#e2e8f0', lineHeight: 1.5 }}>
+                      {aiBriefing.briefing.leadAndConversion.map((item, idx) => (
+                        <li key={idx}>{item}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                {aiBriefing.briefing.opportunities.length > 0 && (
+                  <div style={{ backgroundColor: 'rgba(255, 255, 255, 0.05)', borderRadius: '10px', padding: '15px 17px', border: '1px solid rgba(56, 189, 248, 0.24)' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.75rem', fontWeight: 700, color: '#7dd3fc', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: '9px' }}>
+                      <Lightbulb size={13} />
+                      <span>Actionable Growth Opportunities</span>
+                    </div>
+                    <ul style={{ margin: 0, paddingLeft: '16px', display: 'flex', flexDirection: 'column', gap: '7px', fontSize: '0.82rem', color: '#e2e8f0', lineHeight: 1.5 }}>
                       {aiBriefing.briefing.opportunities.map((item, idx) => (
                         <li key={idx}>{item}</li>
                       ))}
@@ -1024,12 +1221,12 @@ export default function AnalyticsPage() {
                 )}
 
                 {aiBriefing.briefing.watchouts.length > 0 && (
-                  <div style={{ backgroundColor: 'rgba(255, 255, 255, 0.05)', borderRadius: '10px', padding: '14px 16px', border: '1px solid rgba(251, 191, 36, 0.25)' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.76rem', fontWeight: 700, color: '#fcd34d', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: '8px' }}>
+                  <div style={{ backgroundColor: 'rgba(255, 255, 255, 0.05)', borderRadius: '10px', padding: '15px 17px', border: '1px solid rgba(251, 191, 36, 0.25)' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.75rem', fontWeight: 700, color: '#fcd34d', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: '9px' }}>
                       <ShieldAlert size={13} />
-                      <span>Watchouts</span>
+                      <span>Watchouts &amp; Risks</span>
                     </div>
-                    <ul style={{ margin: 0, paddingLeft: '16px', display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '0.81rem', color: '#e2e8f0', lineHeight: 1.45 }}>
+                    <ul style={{ margin: 0, paddingLeft: '16px', display: 'flex', flexDirection: 'column', gap: '7px', fontSize: '0.82rem', color: '#e2e8f0', lineHeight: 1.5 }}>
                       {aiBriefing.briefing.watchouts.map((item, idx) => (
                         <li key={idx}>{item}</li>
                       ))}
@@ -1037,6 +1234,32 @@ export default function AnalyticsPage() {
                   </div>
                 )}
               </div>
+
+              {aiBriefing.briefing.priorityActions && aiBriefing.briefing.priorityActions.length > 0 && (
+                <div style={{ backgroundColor: 'rgba(16, 185, 129, 0.08)', borderRadius: '10px', padding: '14px 16px', border: '1px solid rgba(52, 211, 153, 0.24)' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.74rem', fontWeight: 700, color: '#6ee7b7', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: '10px' }}>
+                    <CheckCircle2 size={13} />
+                    <span>Priority Next Actions</span>
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '10px' }}>
+                    {aiBriefing.briefing.priorityActions.map((act, idx) => (
+                      <div key={idx} style={{ padding: '10px 12px', borderRadius: '8px', backgroundColor: 'rgba(15, 23, 42, 0.45)', border: '1px solid rgba(148, 163, 184, 0.18)', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}>
+                          <span style={{ fontSize: '0.68rem', fontWeight: 700, padding: '2px 7px', borderRadius: '4px', backgroundColor: 'rgba(56, 189, 248, 0.18)', color: '#7dd3fc' }}>
+                            {act.owner}
+                          </span>
+                          <span style={{ fontSize: '0.67rem', fontWeight: 700, padding: '2px 7px', borderRadius: '999px', backgroundColor: act.impact === 'High' ? 'rgba(16, 185, 129, 0.22)' : 'rgba(148, 163, 184, 0.2)', color: act.impact === 'High' ? '#6ee7b7' : '#cbd5e1' }}>
+                            {act.impact} Impact
+                          </span>
+                        </div>
+                        <div style={{ fontSize: '0.8rem', color: '#f1f5f9', lineHeight: 1.45 }}>
+                          {act.action}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -1521,6 +1744,7 @@ export default function AnalyticsPage() {
                     return (
                       <tr
                         key={p.path}
+                        className="admin-table-row"
                         onClick={() => setDrilldownPage({ path: p.path, pageTitle: p.page_title })}
                         style={{ borderTop: '1px solid #f1f5f9', cursor: 'pointer' }}
                       >

@@ -27,9 +27,25 @@ import {
   AlertTriangle,
   RefreshCw,
   Key,
-  Globe
+  Globe,
+  Database,
+  Sparkles
 } from 'lucide-react';
 import { listTeamUsers, updateUserRole, createTeamUser, deleteTeamUser, UserItem } from './actions';
+
+interface StoragePayload {
+  databaseSize: string;
+  databaseBytes: number;
+  freeTierLimitBytes: number;
+  freeTierUsedPct: number;
+  lastMaintenanceAt: string | null;
+  tables: Array<{
+    table_name: string;
+    est_rows: string | number;
+    total_size: string;
+    total_bytes: string | number;
+  }>;
+}
 
 export default function SettingsPage() {
   const [users, setUsers] = useState<UserItem[]>([]);
@@ -38,6 +54,11 @@ export default function SettingsPage() {
   const [showAddModal, setShowAddModal] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [storage, setStorage] = useState<StoragePayload | null>(null);
+  const [storageLoading, setStorageLoading] = useState(true);
+  const [storageUnauthorized, setStorageUnauthorized] = useState(false);
+  const [cleanupRunning, setCleanupRunning] = useState(false);
+  const [cleanupResult, setCleanupResult] = useState<string | null>(null);
 
   // New user form state
   const [newUser, setNewUser] = useState({
@@ -61,8 +82,49 @@ export default function SettingsPage() {
     }
   };
 
+  const loadStorage = async () => {
+    setStorageLoading(true);
+    try {
+      const res = await fetch('/api/maintenance/storage');
+      if (res.status === 401 || res.status === 403) {
+        setStorageUnauthorized(true);
+        return;
+      }
+      if (!res.ok) return;
+      const json = (await res.json()) as StoragePayload;
+      setStorage(json);
+    } catch {
+      /* ignore transient errors */
+    } finally {
+      setStorageLoading(false);
+    }
+  };
+
+  const handleRunCleanup = async () => {
+    setCleanupRunning(true);
+    setCleanupResult(null);
+    setErrorMsg(null);
+    try {
+      const res = await fetch('/api/maintenance/storage', { method: 'POST' });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json?.error || `HTTP ${res.status}`);
+      const rolled = json?.analytics?.rolledUpRows ?? 0;
+      const inactivePruned = json?.revisions?.inactivePagesPruned ?? 0;
+      const excessPruned = json?.revisions?.excessRevisionsPruned ?? 0;
+      setCleanupResult(
+        `Cleanup complete: ${rolled} old pageviews rolled up, ${inactivePruned + excessPruned} old revisions pruned.`
+      );
+      await loadStorage();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Storage cleanup failed.');
+    } finally {
+      setCleanupRunning(false);
+    }
+  };
+
   useEffect(() => {
     loadUsers();
+    loadStorage();
   }, []);
 
   const handleRoleChange = async (userId: string, newRole: 'super_admin' | 'editor' | 'none') => {
@@ -134,7 +196,7 @@ export default function SettingsPage() {
     <div style={{ display: 'flex', minHeight: '100vh', backgroundColor: '#f8fafc' }}>
       <Sidebar currentPath="/settings" />
 
-      <main style={{ flex: 1, padding: '40px 48px', maxWidth: '1200px' }}>
+      <main style={{ flex: 1, minWidth: 0, width: '100%', padding: '32px 36px' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '32px' }}>
           <div>
             <h1 style={{ fontSize: '1.85rem', fontWeight: 800, letterSpacing: '-0.03em', color: '#0f172a', margin: 0 }}>
@@ -343,6 +405,123 @@ export default function SettingsPage() {
             </div>
           </div>
         </div>
+
+        {/* Neon Database Storage & Auto-Maintenance (Super Admin only) */}
+        {!storageUnauthorized && (
+          <div style={{ backgroundColor: '#ffffff', borderRadius: '12px', border: '1px solid #e2e8f0', padding: '24px', marginTop: '24px', boxShadow: '0 1px 3px rgba(0,0,0,0.04)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', marginBottom: '16px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <div style={{ width: '36px', height: '36px', borderRadius: '8px', backgroundColor: '#ecfdf5', color: '#004E35', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                  <Database size={18} />
+                </div>
+                <div>
+                  <h3 style={{ fontSize: '1rem', fontWeight: 700, margin: 0, color: '#0f172a' }}>
+                    Neon Database Storage &amp; Auto-Maintenance
+                  </h3>
+                  <p style={{ fontSize: '0.78rem', color: '#64748b', margin: '2px 0 0' }}>
+                    Free-tier protection: 90-day analytics auto-rollup · 25 max active revisions · 1 latest copy after 9 months untouched
+                  </p>
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', gap: '8px' }}>
+                <button
+                  type="button"
+                  onClick={loadStorage}
+                  disabled={storageLoading}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '7px 12px', borderRadius: '7px', border: '1px solid #cbd5e1', backgroundColor: '#ffffff', color: '#334155', fontSize: '0.8rem', fontWeight: 600, cursor: storageLoading ? 'wait' : 'pointer' }}
+                >
+                  <RefreshCw size={13} />
+                  <span>Refresh</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleRunCleanup}
+                  disabled={cleanupRunning}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '7px 14px', borderRadius: '7px', border: 'none', backgroundColor: '#004E35', color: '#ffffff', fontSize: '0.8rem', fontWeight: 600, cursor: cleanupRunning ? 'wait' : 'pointer', opacity: cleanupRunning ? 0.7 : 1 }}
+                >
+                  <Sparkles size={13} color="#34d399" />
+                  <span>{cleanupRunning ? 'Running Cleanup…' : 'Run Cleanup Now'}</span>
+                </button>
+              </div>
+            </div>
+
+            {cleanupResult && (
+              <div style={{ backgroundColor: '#f0fdf4', border: '1px solid #bbf7d0', color: '#15803d', padding: '10px 14px', borderRadius: '8px', marginBottom: '14px', fontSize: '0.82rem', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <Check size={15} />
+                <span>{cleanupResult}</span>
+              </div>
+            )}
+
+            {storageLoading && !storage ? (
+              <div style={{ padding: '20px', textAlign: 'center', color: '#94a3b8', fontSize: '0.85rem' }}>
+                Inspecting Neon Postgres storage usage…
+              </div>
+            ) : storage ? (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                {/* 512 MB Free Tier Bar */}
+                <div style={{ padding: '14px 16px', borderRadius: '10px', backgroundColor: '#f8fafc', border: '1px solid #e2e8f0' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: '8px', flexWrap: 'wrap', gap: '8px' }}>
+                    <div style={{ fontSize: '0.88rem', fontWeight: 700, color: '#0f172a' }}>
+                      {storage.databaseSize} <span style={{ fontWeight: 500, color: '#64748b' }}>of 512 MB Neon Free Tier ({storage.freeTierUsedPct}%)</span>
+                    </div>
+                    <div style={{ fontSize: '0.75rem', color: '#64748b' }}>
+                      Last auto-maintenance:{' '}
+                      <strong>
+                        {storage.lastMaintenanceAt
+                          ? new Date(storage.lastMaintenanceAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+                          : 'Scheduled on next analytics load'}
+                      </strong>
+                    </div>
+                  </div>
+                  <div style={{ width: '100%', height: '8px', borderRadius: '999px', backgroundColor: '#e2e8f0', overflow: 'hidden' }}>
+                    <div
+                      style={{
+                        height: '100%',
+                        width: `${Math.min(100, Math.max(1.5, storage.freeTierUsedPct))}%`,
+                        backgroundColor: storage.freeTierUsedPct > 85 ? '#dc2626' : storage.freeTierUsedPct > 65 ? '#f59e0b' : '#16a34a',
+                        borderRadius: '999px',
+                        transition: 'width 0.3s ease',
+                      }}
+                    />
+                  </div>
+                </div>
+
+                {/* Top Tables Grid */}
+                {storage.tables.length > 0 && (
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '8px' }}>
+                    {storage.tables.slice(0, 8).map((t) => (
+                      <div
+                        key={t.table_name}
+                        style={{
+                          padding: '9px 12px',
+                          borderRadius: '8px',
+                          border: '1px solid #f1f5f9',
+                          backgroundColor: '#fafafa',
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          gap: '8px',
+                          fontSize: '0.78rem',
+                        }}
+                      >
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ fontWeight: 600, color: '#0f172a', fontFamily: 'monospace', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {t.table_name}
+                          </div>
+                          <div style={{ fontSize: '0.7rem', color: '#94a3b8' }}>
+                            {Number(t.est_rows || 0).toLocaleString()} rows
+                          </div>
+                        </div>
+                        <span style={{ fontWeight: 700, color: '#334155', flexShrink: 0 }}>{t.total_size}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ) : null}
+          </div>
+        )}
 
         {/* Modal: Add Team Member */}
         {showAddModal && (

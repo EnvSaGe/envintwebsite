@@ -51,7 +51,7 @@ export default async function AdminDashboardPage() {
     <div style={{ display: 'flex', minHeight: '100vh' }}>
       <Sidebar currentPath="/" />
 
-      <main style={{ flex: 1, padding: '40px 48px', maxWidth: '1200px' }}>
+      <main style={{ flex: 1, minWidth: 0, width: '100%', padding: '32px 36px' }}>
         {/* Header Bar */}
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '32px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>

@@ -76,7 +76,7 @@ export default function TemplatesPage() {
   return (
     <div className="flex min-h-screen bg-slate-50">
       <Sidebar currentPath="/templates" />
-      <main className="w-full max-w-6xl flex-1 p-10">
+      <main className="w-full min-w-0 flex-1 px-9 py-8">
         <div className="mb-7 flex items-start justify-between gap-4">
           <div>
             <h1 className="text-3xl font-bold tracking-tight text-slate-900">Shared page templates</h1>

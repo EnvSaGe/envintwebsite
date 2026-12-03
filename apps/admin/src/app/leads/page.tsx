@@ -422,7 +422,7 @@ export default function LeadsPage() {
     <div style={{ display: 'flex', minHeight: '100vh', backgroundColor: '#f8fafc' }}>
       <Sidebar currentPath="/leads" />
 
-      <main style={{ flex: 1, padding: '36px 44px', maxWidth: '1320px', minWidth: 0 }}>
+      <main style={{ flex: 1, padding: '32px 36px', width: '100%', minWidth: 0 }}>
         {/* Header */}
         <div
           style={{
@@ -721,6 +721,7 @@ export default function LeadsPage() {
                     return (
                       <tr
                         key={lead.id}
+                        className="admin-table-row"
                         onClick={() => setSelectedLead(lead)}
                         style={{
                           borderBottom: '1px solid #f1f5f9',
@@ -854,7 +855,7 @@ export default function LeadsPage() {
                         <td
                           style={{
                             padding: '12px 16px',
-                            maxWidth: '280px',
+                            maxWidth: '420px',
                             color: '#475569',
                           }}
                         >

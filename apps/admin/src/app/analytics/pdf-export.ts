@@ -49,9 +49,12 @@ export interface PdfReportInput {
   };
   aiBriefing?: {
     headline: string;
+    executiveSummary?: string;
     highlights: string[];
+    leadAndConversion?: string[];
     opportunities: string[];
     watchouts: string[];
+    priorityActions?: Array<{ owner: string; action: string; impact: string }>;
   } | null;
   topPages: Array<{ path: string; page_title: string | null; views: string; unique_visitors: string }>;
   referrerSources: Array<{ label: string; visitors: string; sessions: string }>;
@@ -187,14 +190,25 @@ export function openExecutivePdfReport(input: PdfReportInput): void {
     input.aiBriefing
       ? `<div class="briefing">
           <p class="briefing-headline">AI Executive Briefing: ${esc(input.aiBriefing.headline)}</p>
+          ${input.aiBriefing.executiveSummary ? `<p style="margin:0 0 8px;color:#1e293b;">${esc(input.aiBriefing.executiveSummary)}</p>` : ''}
           ${
             input.aiBriefing.highlights.length
-              ? `<strong>Key Highlights</strong><ul>${input.aiBriefing.highlights.map((h) => `<li>${esc(h)}</li>`).join('')}</ul>`
+              ? `<strong>Key Performance Highlights</strong><ul>${input.aiBriefing.highlights.map((h) => `<li>${esc(h)}</li>`).join('')}</ul>`
+              : ''
+          }
+          ${
+            input.aiBriefing.leadAndConversion?.length
+              ? `<strong>Lead Funnel &amp; Conversions</strong><ul>${input.aiBriefing.leadAndConversion.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>`
               : ''
           }
           ${
             input.aiBriefing.opportunities.length
-              ? `<strong>Opportunities</strong><ul>${input.aiBriefing.opportunities.map((o) => `<li>${esc(o)}</li>`).join('')}</ul>`
+              ? `<strong>Actionable Opportunities</strong><ul>${input.aiBriefing.opportunities.map((o) => `<li>${esc(o)}</li>`).join('')}</ul>`
+              : ''
+          }
+          ${
+            input.aiBriefing.priorityActions?.length
+              ? `<strong>Priority Next Actions</strong><ul>${input.aiBriefing.priorityActions.map((a) => `<li><strong>[${esc(a.owner)} · ${esc(a.impact)}]</strong> ${esc(a.action)}</li>`).join('')}</ul>`
               : ''
           }
         </div>`

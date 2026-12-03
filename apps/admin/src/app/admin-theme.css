@@ -261,3 +261,23 @@
   transform: translateY(-2px);
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3) !important;
 }
+
+/* Admin Sidebar & Table UX Polish */
+.admin-nav-link:hover {
+  background-color: rgba(148, 163, 184, 0.12) !important;
+  color: #f8fafc !important;
+}
+.admin-nav-link.is-active:hover {
+  background-color: rgba(69, 182, 83, 0.2) !important;
+  color: #45b653 !important;
+}
+.admin-sidebar-toggle:hover {
+  background-color: #334155 !important;
+  color: #f8fafc !important;
+}
+.admin-table-row {
+  transition: background-color 0.12s ease;
+}
+.admin-table-row:hover {
+  background-color: #f8fafc !important;
+}

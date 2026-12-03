@@ -111,7 +111,7 @@ export default function MediaLibraryPage() {
     <div style={{ display: 'flex', minHeight: '100vh', backgroundColor: '#f8fafc' }}>
       <Sidebar currentPath="/media" />
 
-      <main style={{ flex: 1, padding: '40px 48px', maxWidth: '1200px' }}>
+      <main style={{ flex: 1, minWidth: 0, width: '100%', padding: '32px 36px' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '28px' }}>
           <div>
             <h1 style={{ fontSize: '1.85rem', fontWeight: 800, letterSpacing: '-0.03em', color: '#0f172a', margin: 0 }}>

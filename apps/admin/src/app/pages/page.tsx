@@ -228,7 +228,7 @@ export default function PagesListPage() {
     <div style={{ display: 'flex', minHeight: '100vh', backgroundColor: '#f8fafc' }}>
       <Sidebar currentPath="/pages" />
 
-      <main style={{ flex: 1, padding: '40px 48px', maxWidth: '1280px' }}>
+      <main style={{ flex: 1, minWidth: 0, width: '100%', padding: '32px 36px' }}>
         {/* Header */}
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '28px' }}>
           <div>
@@ -510,18 +510,20 @@ export default function PagesListPage() {
         </div>
 
         {/* Pages Table */}
-        <div style={{ backgroundColor: '#ffffff', borderRadius: '12px', border: '1px solid #e2e8f0', overflow: 'hidden', boxShadow: '0 1px 3px rgba(0,0,0,0.04)' }}>
+        <div style={{ backgroundColor: '#ffffff', borderRadius: '12px', border: '1px solid #e2e8f0', overflowX: 'auto', boxShadow: '0 1px 3px rgba(0,0,0,0.04)' }}>
           <div style={{
             display: 'grid',
-            gridTemplateColumns: '2.5fr 1fr 0.9fr 1fr 2.1fr',
+            gridTemplateColumns: 'minmax(280px, 2.8fr) minmax(120px, 0.9fr) minmax(110px, 0.8fr) minmax(125px, 0.9fr) auto',
+            columnGap: '20px',
             padding: '14px 24px',
             backgroundColor: '#f8fafc',
             borderBottom: '1px solid #e2e8f0',
-            fontSize: '0.8rem',
+            fontSize: '0.78rem',
             fontWeight: 700,
             color: '#64748b',
             textTransform: 'uppercase',
-            letterSpacing: '0.05em'
+            letterSpacing: '0.05em',
+            minWidth: '900px',
           }}>
             <div>Page Name & Slug</div>
             <div>Category</div>
@@ -543,12 +545,15 @@ export default function PagesListPage() {
                 return (
                   <div
                     key={page.slug}
+                    className="admin-table-row"
                     style={{
                       display: 'grid',
-                      gridTemplateColumns: '2.5fr 1fr 0.9fr 1fr 2.1fr',
+                      gridTemplateColumns: 'minmax(280px, 2.8fr) minmax(120px, 0.9fr) minmax(110px, 0.8fr) minmax(125px, 0.9fr) auto',
+                      columnGap: '20px',
                       padding: '18px 24px',
                       alignItems: 'center',
-                      borderBottom: index < filteredPages.length - 1 ? '1px solid #f1f5f9' : 'none'
+                      borderBottom: index < filteredPages.length - 1 ? '1px solid #f1f5f9' : 'none',
+                      minWidth: '900px',
                     }}
                   >
                     <div>

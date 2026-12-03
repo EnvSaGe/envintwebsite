@@ -20,9 +20,10 @@ import {
   FileWarning,
   ImageOff,
   AlertCircle,
+  CornerUpRight,
 } from 'lucide-react';
 
-type IssueFilter = 'ALL_ISSUES' | 'BROKEN_LINKS' | 'SEO' | 'MEDIA_CATS' | 'HEALTHY';
+type IssueFilter = 'ALL_ISSUES' | 'BROKEN_LINKS' | 'REDIRECTED_LINKS' | 'SEO' | 'MEDIA_CATS' | 'HEALTHY';
 type TypeFilter = 'ALL' | 'insight' | 'case-study' | 'page';
 
 export default function ContentAuditPage() {
@@ -56,7 +57,8 @@ export default function ContentAuditPage() {
       if (typeFilter !== 'ALL' && item.contentType !== typeFilter) return false;
       if (issueFilter === 'ALL_ISSUES' && item.issues.length === 0) return false;
       if (issueFilter === 'HEALTHY' && item.issues.length > 0) return false;
-      if (issueFilter === 'BROKEN_LINKS' && !item.issues.some((i) => i.category === 'links')) return false;
+      if (issueFilter === 'BROKEN_LINKS' && !item.issues.some((i) => i.code === 'broken_link')) return false;
+      if (issueFilter === 'REDIRECTED_LINKS' && !item.issues.some((i) => i.code === 'redirected_link')) return false;
       if (issueFilter === 'SEO' && !item.issues.some((i) => i.category === 'seo')) return false;
       if (issueFilter === 'MEDIA_CATS' && !item.issues.some((i) => i.category === 'media')) return false;
 
@@ -83,7 +85,7 @@ export default function ContentAuditPage() {
     <div style={{ display: 'flex', minHeight: '100vh', backgroundColor: '#f8fafc' }}>
       <Sidebar currentPath="/audit" />
 
-      <main style={{ flex: 1, padding: '36px 44px', maxWidth: '1320px', minWidth: 0 }}>
+      <main style={{ flex: 1, padding: '32px 36px', width: '100%', minWidth: 0 }}>
         {/* Header */}
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '16px', marginBottom: '28px' }}>
           <div>
@@ -138,9 +140,11 @@ export default function ContentAuditPage() {
               color: (report?.summary.healthScorePct ?? 100) >= 80 ? '#16a34a' : '#d97706',
             },
             {
-              label: 'Broken Internal Links',
+              label: 'Broken Links (404)',
               value: report ? String(report.summary.brokenLinksCount) : '—',
-              sub: 'Links pointing to non-existent routes',
+              sub: report
+                ? `${report.summary.redirectedLinksCount} redirected (301) links found`
+                : 'Verified via live HTTP check',
               icon: Link2Off,
               color: (report?.summary.brokenLinksCount ?? 0) > 0 ? '#dc2626' : '#16a34a',
             },
@@ -182,7 +186,8 @@ export default function ContentAuditPage() {
               {(
                 [
                   { id: 'ALL_ISSUES', label: `Needs Attention (${report?.summary.itemsWithIssues ?? 0})` },
-                  { id: 'BROKEN_LINKS', label: `Broken Links (${report?.items.filter((i) => i.issues.some((x) => x.category === 'links')).length ?? 0})` },
+                  { id: 'BROKEN_LINKS', label: `Broken 404 (${report?.items.filter((i) => i.issues.some((x) => x.code === 'broken_link')).length ?? 0})` },
+                  { id: 'REDIRECTED_LINKS', label: `301 Redirects (${report?.items.filter((i) => i.issues.some((x) => x.code === 'redirected_link')).length ?? 0})` },
                   { id: 'SEO', label: `SEO Flags (${report?.items.filter((i) => i.issues.some((x) => x.category === 'seo')).length ?? 0})` },
                   { id: 'MEDIA_CATS', label: `Cover & Categories (${report?.items.filter((i) => i.issues.some((x) => x.category === 'media')).length ?? 0})` },
                   { id: 'HEALTHY', label: `Healthy (${report?.summary.healthyCount ?? 0})` },
@@ -251,6 +256,7 @@ export default function ContentAuditPage() {
                 return (
                   <div
                     key={item.id}
+                    className="admin-table-row"
                     style={{
                       padding: '16px 20px',
                       borderBottom: idx < filteredItems.length - 1 ? '1px solid #f1f5f9' : 'none',
@@ -300,7 +306,13 @@ export default function ContentAuditPage() {
                                   color: style.color,
                                 }}
                               >
-                                {issue.severity === 'error' ? <Link2Off size={11} /> : <AlertTriangle size={11} />}
+                                {issue.code === 'broken_link' ? (
+                                  <Link2Off size={11} />
+                                ) : issue.code === 'redirected_link' ? (
+                                  <CornerUpRight size={11} />
+                                ) : (
+                                  <AlertTriangle size={11} />
+                                )}
                                 <span>{issue.message}</span>
                               </span>
                             );

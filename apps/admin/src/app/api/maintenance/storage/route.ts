@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { db, sql } from '@envint/db';
+import { db, siteSettings, eq, sql } from '@envint/db';
 import { requireRole } from '@/lib/clerk-rbac';
 import {
   runAnalyticsRollupAndPrune,
@@ -27,7 +27,7 @@ export async function GET() {
 
   try {
     await ensureRollupsTableExists();
-    const [dbSizeRes, tablesRes] = await Promise.all([
+    const [dbSizeRes, tablesRes, lastRunRows] = await Promise.all([
       db.execute(sql`
         SELECT
           pg_size_pretty(pg_database_size(current_database())) AS db_size,
@@ -43,17 +43,29 @@ export async function GET() {
         ORDER BY pg_total_relation_size(relid) DESC
         LIMIT 12
       `),
+      db
+        .select({ value: siteSettings.value, valueJson: siteSettings.valueJson })
+        .from(siteSettings)
+        .where(eq(siteSettings.key, 'db_maintenance_last_run'))
+        .limit(1),
     ]);
 
     const dbRow = extractRows<{ db_size?: string; db_bytes?: string | number }>(dbSizeRes)[0];
     const dbBytes = Number(dbRow?.db_bytes ?? 0);
     const freeTierLimitBytes = 512 * 1024 * 1024;
+    const lastRunRow = lastRunRows[0];
+    const lastRunJson = (lastRunRow?.valueJson as Record<string, any> | null) || null;
+    const lastMaintenanceAt =
+      (typeof lastRunJson?.lastRunAt === 'string' && lastRunJson.lastRunAt) ||
+      lastRunRow?.value ||
+      null;
 
     return NextResponse.json({
       databaseSize: dbRow?.db_size ?? 'Unknown',
       databaseBytes: dbBytes,
       freeTierLimitBytes,
       freeTierUsedPct: Math.round((dbBytes / freeTierLimitBytes) * 1000) / 10,
+      lastMaintenanceAt,
       tables: extractRows(tablesRes),
     });
   } catch (err: any) {
