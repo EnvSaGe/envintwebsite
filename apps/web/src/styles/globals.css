@@ -448,6 +448,29 @@ h1, h2, h3, h4, h5, h6 {
   margin: 0 0 0.85em 0;
 }
 
+.builder-rich-text h2,
+.builder-rich-text h3,
+.builder-rich-text h4,
+.builder-paragraph h2,
+.builder-paragraph h3,
+.builder-paragraph h4 {
+  color: var(--color-brand-green-dark);
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+  margin: 1.25em 0 0.45em 0;
+}
+
+.builder-rich-text h2,
+.builder-paragraph h2 {
+  font-size: 1.45em;
+}
+
+.builder-rich-text h3,
+.builder-paragraph h3 {
+  font-size: 1.15em;
+}
+
 .builder-rich-text strong,
 .builder-rich-text b,
 .builder-paragraph strong,

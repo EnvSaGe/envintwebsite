@@ -102,7 +102,7 @@ function escapeHtmlText(text: string): string {
     .replace(/>/g, '&gt;');
 }
 
-/** DOM-based scrub of pasted rich text — removes junk while keeping structure. */
+/** DOM-based scrub of pasted rich text — removes Google Docs / Word / Sheets junk while keeping real formatting. */
 function sanitizePastedHtml(rawHtml: string): string {
   const host = document.createElement('div');
   host.innerHTML = rawHtml;
@@ -110,14 +110,75 @@ function sanitizePastedHtml(rawHtml: string): string {
   // Remove whole junk elements
   host.querySelectorAll('script, style, meta, link, o\\:p, xml, table[class*="Mso"]').forEach((el) => el.remove());
 
+  const isHeadingTag = (t: string) => /^h[1-6]$/.test(t);
+  const isNormalWeight = (w: string) => {
+    const clean = w.trim().toLowerCase();
+    if (!clean) return false;
+    if (clean === 'normal' || clean === 'lighter') return true;
+    const num = parseInt(clean, 10);
+    return Number.isFinite(num) && num <= 450;
+  };
+  const isBoldWeight = (w: string) => {
+    const clean = w.trim().toLowerCase();
+    if (!clean) return false;
+    if (clean === 'bold' || clean === 'bolder') return true;
+    const num = parseInt(clean, 10);
+    return Number.isFinite(num) && num >= 600;
+  };
+
   const walk = (el: Element) => {
     for (const child of Array.from(el.children)) {
       const tag = child.tagName.toLowerCase();
 
       // Google Sheets root spans: replace with their text content
-      if (child.hasAttribute('data-sheets-root') || tag === 'span' && child.hasAttribute('data-sheets-value')) {
-        child.replaceWith(...Array.from(child.childNodes));
-        continue;
+      if (child.hasAttribute('data-sheets-root') || (tag === 'span' && child.hasAttribute('data-sheets-value'))) {
+        const nodes = Array.from(child.childNodes);
+        child.replaceWith(...nodes);
+        walk(el);
+        return;
+      }
+
+      // Google Docs wraps copied content in `<b id="docs-internal-guid-..." style="font-weight:normal;">`
+      // Unwrap fake bold wrappers BEFORE stripping style/id attributes so normal text doesn't become bold!
+      if (child instanceof HTMLElement && (tag === 'b' || tag === 'strong')) {
+        const inlineWeight = child.style?.fontWeight || '';
+        const idVal = child.getAttribute('id') || '';
+        if (idVal.startsWith('docs-internal-guid-') || isNormalWeight(inlineWeight)) {
+          const nodes = Array.from(child.childNodes);
+          child.replaceWith(...nodes);
+          walk(el);
+          return;
+        }
+      }
+
+      // Preserve genuine Google Docs / Word bold & italic on <span> before stripping style attributes
+      if (child instanceof HTMLElement && tag === 'span') {
+        const inlineWeight = child.style?.fontWeight || '';
+        const inlineStyle = (child.style?.fontStyle || '').trim().toLowerCase();
+        const needsBold = isBoldWeight(inlineWeight);
+        const needsItalic = inlineStyle === 'italic' || inlineStyle === 'oblique';
+        if (needsBold || needsItalic) {
+          walk(child);
+          let wrapper: HTMLElement = document.createElement(needsBold ? 'strong' : 'em');
+          if (needsBold && needsItalic) {
+            const innerEm = document.createElement('em');
+            innerEm.append(...Array.from(child.childNodes));
+            wrapper.appendChild(innerEm);
+          } else {
+            wrapper.append(...Array.from(child.childNodes));
+          }
+          child.replaceWith(wrapper);
+          continue;
+        }
+      }
+
+      // Invalid heading wrapping block elements (e.g. Google Docs `<h3><p>Body text...</p></h3>`):
+      // unwrap the outer heading so body paragraphs don't render bold on the live site!
+      if (isHeadingTag(tag) && child.querySelector('p, ul, ol, blockquote, div')) {
+        const nodes = Array.from(child.childNodes);
+        child.replaceWith(...nodes);
+        walk(el);
+        return;
       }
 
       // Strip all attributes except href/target/rel on links and src/alt on images
@@ -140,12 +201,9 @@ function sanitizePastedHtml(rawHtml: string): string {
           child.setAttribute('rel', 'noopener noreferrer');
         }
       } else if (child instanceof HTMLElement) {
-        // Drop class/style/id and any data-* (incl. Sheets blobs)
-        child.removeAttribute('class');
-        child.removeAttribute('style');
-        child.removeAttribute('id');
+        // Drop class/style/id/dir/role/aria-* and any data-* (incl. Google Docs & Sheets blobs)
         for (const attr of Array.from(child.attributes)) {
-          if (attr.name.startsWith('data-')) child.removeAttribute(attr.name);
+          child.removeAttribute(attr.name);
         }
       }
 
@@ -154,11 +212,17 @@ function sanitizePastedHtml(rawHtml: string): string {
   };
   walk(host);
 
-  // Sheets sometimes leaves encoded JSON inside remaining spans — flatten any
-  // span whose text contains a sheets-encoded payload remnant.
+  // Flatten plain attributeless <span> wrappers left behind by Google Docs / Sheets
   host.querySelectorAll('span').forEach((span) => {
-    if (span.textContent && /&quot;\d+&quot;/.test(span.getAttribute('data-sheets-userformat') || '')) {
+    if (span.attributes.length === 0) {
       span.replaceWith(...Array.from(span.childNodes));
+    }
+  });
+
+  // Remove empty inline/heading wrappers (`<b></b>`, `<strong></strong>`, `<h3></h3>`)
+  host.querySelectorAll('b, strong, i, em, u, h1, h2, h3, h4, h5, h6').forEach((node) => {
+    if (!node.textContent?.trim() && !node.querySelector('img, br')) {
+      node.remove();
     }
   });
 

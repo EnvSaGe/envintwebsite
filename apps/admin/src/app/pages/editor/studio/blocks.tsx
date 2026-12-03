@@ -200,8 +200,21 @@ export function ParagraphPrimitive({ node }: { node: BuilderNode }) {
     );
   }
 
-  const html = sanitizeInlineHtml(rawHtml);
-  return <div data-builder-id={node.id} style={inlineStyles} dangerouslySetInnerHTML={{ __html: html }} />;
+  const html = sanitizeInlineHtml(
+    rawHtml
+      // Unwrap malformed Google Docs `<h1..h6><p>...</p></h1..h6>` nesting
+      .replace(/<h[1-6]\b[^>]*>\s*((?:<p\b[\s\S]*?<\/p>\s*)+)(?:<br\s*\/?>\s*)*<\/h[1-6]>/gi, '$1')
+      // Strip empty formatting tags (`<b></b>`, `<strong></strong>`, `<h3></h3>`)
+      .replace(/<(b|strong|h[1-6])\b[^>]*>\s*<\/\1>/gi, '')
+  );
+  return (
+    <div
+      data-builder-id={node.id}
+      className={node.type === 'rich-text' ? 'builder-rich-text' : 'builder-paragraph'}
+      style={inlineStyles}
+      dangerouslySetInnerHTML={{ __html: html }}
+    />
+  );
 }
 
 export function ButtonPrimitive({ node }: { node: BuilderNode }) {

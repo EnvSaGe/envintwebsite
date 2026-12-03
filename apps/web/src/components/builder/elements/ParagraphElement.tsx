@@ -28,6 +28,15 @@ for (const prop of CSS_PROPERTIES) {
   ALLOWED_STYLES_MAP[prop] = [/.*/];
 }
 
+function normalizeMalformedBlockHtml(html: string): string {
+  return html
+    // Unwrap malformed Google Docs `<h1..h6><p>...</p></h1..h6>` nesting so body paragraphs never render bold
+    .replace(/<h[1-6]\b[^>]*>\s*((?:<p\b[\s\S]*?<\/p>\s*)+)(?:<br\s*\/?>\s*)*<\/h[1-6]>/gi, '$1')
+    // Remove empty inline/heading wrapper remnants like `<p><b></b></p>` or `<h3></h3>`
+    .replace(/<(b|strong|h[1-6])\b[^>]*>\s*<\/\1>/gi, '')
+    .replace(/<p\b[^>]*>\s*<\/p>/gi, '');
+}
+
 export function ParagraphElement({ node }: { node: BuilderNode }) {
   const content = node.content || {};
   const rawHtml =
@@ -36,7 +45,7 @@ export function ParagraphElement({ node }: { node: BuilderNode }) {
       : (content.text ? `<p>${content.text}</p>` : '<p></p>');
   const inlineStyles = elementStylesToCss(node.styles);
 
-  const cleanHtml = sanitizeHtml(rawHtml, {
+  const cleanHtml = sanitizeHtml(normalizeMalformedBlockHtml(rawHtml), {
     allowedTags: SAFE_TAGS,
     allowedAttributes: {
       '*': ['class', 'style', 'id', 'aria-*', 'role', 'title'],

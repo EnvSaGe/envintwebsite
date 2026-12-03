@@ -185,6 +185,37 @@
   font-weight: 700;
 }
 
+/* Match public website heading typography inside paragraph/rich-text blocks so
+   boldness and hierarchy in Visual Studio match envintglobal.com 1:1. */
+.studio-page-frame .builder-paragraph h1,
+.studio-page-frame .builder-paragraph h2,
+.studio-page-frame .builder-paragraph h3,
+.studio-page-frame .builder-paragraph h4,
+.studio-page-frame .builder-paragraph h5,
+.studio-page-frame .builder-paragraph h6,
+.studio-page-frame .builder-rich-text h1,
+.studio-page-frame .builder-rich-text h2,
+.studio-page-frame .builder-rich-text h3,
+.studio-page-frame .builder-rich-text h4,
+.studio-page-frame .builder-rich-text h5,
+.studio-page-frame .builder-rich-text h6 {
+  color: #004E35;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+  margin: 1.25em 0 0.45em 0;
+}
+
+.studio-page-frame .builder-paragraph h2,
+.studio-page-frame .builder-rich-text h2 {
+  font-size: 1.45em;
+}
+
+.studio-page-frame .builder-paragraph h3,
+.studio-page-frame .builder-rich-text h3 {
+  font-size: 1.15em;
+}
+
 /* Hide native horizontal scrollbar while keeping wheel/trackpad scroll */
 .studio-shell .no-scrollbar {
   scrollbar-width: none;       /* Firefox */
