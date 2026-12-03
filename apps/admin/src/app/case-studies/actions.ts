@@ -17,7 +17,7 @@
  * ============================================================================
  */
 
-import { db, impactCaseStudies, eq } from '@envint/db';
+import { db, impactCaseStudies, pages, eq } from '@envint/db';
 import { requireRole } from '@/lib/clerk-rbac';
 import { dispatchRevalidation } from '@/lib/revalidate-dispatcher';
 import localImpacts from '@/data/impacts.json';
@@ -262,5 +262,104 @@ export async function deleteImpactAction(slug: string): Promise<{ success: boole
   } catch (err: any) {
     console.error('deleteImpactAction error:', err);
     return { success: false, error: err.message || 'Failed to delete case study.' };
+  }
+}
+
+export async function duplicateImpactAction(slug: string): Promise<{
+  success: boolean;
+  newSlug?: string;
+  title?: string;
+  error?: string;
+}> {
+  try {
+    await requireRole(['super_admin', 'editor']);
+
+    const source = await db.query.impactCaseStudies.findFirst({
+      where: eq(impactCaseStudies.slug, slug),
+    });
+
+    if (!source) {
+      return { success: false, error: `Case study not found: ${slug}` };
+    }
+
+    const baseSlug = slug.replace(/-copy(?:-\d+)?$/, '').slice(0, 170);
+    let candidateSlug = `${baseSlug}-copy`;
+    let suffix = 2;
+    while (true) {
+      const [existingImpact, existingPage] = await Promise.all([
+        db.select({ id: impactCaseStudies.id }).from(impactCaseStudies).where(eq(impactCaseStudies.slug, candidateSlug)).limit(1),
+        db.select({ id: pages.id }).from(pages).where(eq(pages.slug, `/impact/${candidateSlug}`)).limit(1),
+      ]);
+      if (existingImpact.length === 0 && existingPage.length === 0) break;
+      candidateSlug = `${baseSlug}-copy-${suffix}`;
+      suffix += 1;
+      if (suffix > 99) {
+        candidateSlug = `${baseSlug}-copy-${Date.now()}`;
+        break;
+      }
+    }
+
+    const newTitle = `${source.title} (Copy)`.slice(0, 300);
+
+    await db.insert(impactCaseStudies).values({
+      slug: candidateSlug,
+      title: newTitle,
+      clientType: source.clientType,
+      summary: source.summary,
+      challenge: source.challenge,
+      solution: source.solution,
+      outcome: source.outcome,
+      contentHtml: source.contentHtml,
+      keyMetrics: source.keyMetrics,
+      serviceId: source.serviceId,
+      sectorId: source.sectorId,
+      themeId: source.themeId,
+      coverImageId: source.coverImageId,
+      coverImageUrl: source.coverImageUrl,
+      status: 'DRAFT',
+      orderIndex: source.orderIndex,
+      scheduledAt: null,
+      seoTitle: source.seoTitle ? `${source.seoTitle} (Copy)`.slice(0, 255) : newTitle.slice(0, 255),
+      seoDescription: source.seoDescription,
+      canonicalUrl: null,
+      ogImageUrl: source.ogImageUrl,
+      noIndex: false,
+      publishedAt: null,
+      updatedAt: new Date(),
+    });
+
+    // Also clone linked Visual Studio page tree as DRAFT if it exists
+    const sourcePage = await db.query.pages.findFirst({
+      where: eq(pages.slug, `/impact/${slug}`),
+    });
+    if (sourcePage) {
+      const blocksToClone = sourcePage.draftBlocks || sourcePage.publishedBlocks || sourcePage.contentBlocks || [];
+      await db
+        .insert(pages)
+        .values({
+          slug: `/impact/${candidateSlug}`,
+          title: newTitle.slice(0, 255),
+          h1Heading: sourcePage.h1Heading ? `${sourcePage.h1Heading} (Copy)`.slice(0, 255) : null,
+          layoutTemplate: sourcePage.layoutTemplate,
+          contentBlocks: blocksToClone,
+          draftBlocks: sourcePage.draftBlocks || sourcePage.publishedBlocks || null,
+          publishedBlocks: null,
+          schemaVersion: sourcePage.schemaVersion,
+          status: 'DRAFT',
+          seoTitle: sourcePage.seoTitle ? `${sourcePage.seoTitle} (Copy)`.slice(0, 255) : newTitle.slice(0, 255),
+          seoDescription: sourcePage.seoDescription,
+          canonicalUrl: null,
+          ogImageUrl: sourcePage.ogImageUrl,
+          noIndex: false,
+          publishedAt: null,
+          updatedAt: new Date(),
+        })
+        .onConflictDoNothing();
+    }
+
+    return { success: true, newSlug: candidateSlug, title: newTitle };
+  } catch (err: any) {
+    console.error('[case-studies] duplicateImpactAction error:', err);
+    return { success: false, error: err?.message || 'Failed to duplicate case study.' };
   }
 }

@@ -76,6 +76,25 @@ function extractTreePlainText(tree?: PageBlockTree): string {
   return parts.join('\n').slice(0, 5500);
 }
 
+const SLUG_STOP_WORDS = new Set([
+  'a', 'an', 'and', 'as', 'at', 'by', 'for', 'from', 'in', 'into',
+  'of', 'on', 'or', 'the', 'to', 'via', 'with',
+]);
+
+function getTitleLengthColor(len: number): string {
+  if (len === 0) return '#94a3b8';
+  if (len > 60) return '#ef4444';
+  if (len >= 45) return '#22c55e';
+  return '#f59e0b';
+}
+
+function getDescriptionLengthColor(len: number): string {
+  if (len === 0) return '#94a3b8';
+  if (len > 160) return '#ef4444';
+  if (len >= 130) return '#22c55e';
+  return '#f59e0b';
+}
+
 interface AiSeoSuggestion {
   seo: {
     focusKeyphrase: string;
@@ -84,11 +103,21 @@ interface AiSeoSuggestion {
     excerpt?: string;
     reasoning?: string;
   };
+  checks?: {
+    inTitle: boolean;
+    inDescription: boolean;
+    inSlug: boolean;
+    wordCountOk: boolean;
+    titleLenOk: boolean;
+    descLenOk: boolean;
+    allPassed: boolean;
+  };
   meta: {
     provider: 'openrouter' | 'gemini';
     model: string;
     keySlot: number | null;
     fallbackUsed: boolean;
+    repaired?: boolean;
     latencyMs: number;
   };
 }
@@ -132,6 +161,7 @@ export function SeoSettingsModal({
   const [aiError, setAiError] = useState<string | null>(null);
   const [aiSuggestion, setAiSuggestion] = useState<AiSeoSuggestion | null>(null);
   const [appliedNotice, setAppliedNotice] = useState<string | null>(null);
+  const [copiedExcerpt, setCopiedExcerpt] = useState(false);
 
   const handleGenerateSeo = async () => {
     setAiLoading(true);
@@ -174,22 +204,26 @@ export function SeoSettingsModal({
     setAiSuggestion(null);
   };
 
-  const cleanKeyphrase = focusKeyphrase.trim().toLowerCase();
+  const cleanKeyphrase = focusKeyphrase.trim().toLowerCase().replace(/\s+/g, ' ');
   const keyphraseWords = cleanKeyphrase ? cleanKeyphrase.split(/\s+/).filter(Boolean) : [];
   const keyphraseWordCount = keyphraseWords.length;
   const isKeyphraseSet = cleanKeyphrase.length > 0;
 
-  // Real-time checks
-  const inTitle = isKeyphraseSet && seoTitle.toLowerCase().includes(cleanKeyphrase);
-  const inDescription = isKeyphraseSet && seoDescription.toLowerCase().includes(cleanKeyphrase);
+  // Real-time checks (stop-word aware for URL slugs, exact contiguous match for Title & Description)
+  const inTitle = isKeyphraseSet && seoTitle.toLowerCase().replace(/\s+/g, ' ').includes(cleanKeyphrase);
+  const inDescription = isKeyphraseSet && seoDescription.toLowerCase().replace(/\s+/g, ' ').includes(cleanKeyphrase);
 
-  const slugClean = slug.toLowerCase().replace(/[^a-z0-9]+/g, ' ');
+  const slugClean = slug.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const slugContentWords = keyphraseWords.filter((w) => !SLUG_STOP_WORDS.has(w));
+  const wordsForSlugCheck = slugContentWords.length > 0 ? slugContentWords : keyphraseWords;
   const inSlug =
     isKeyphraseSet &&
-    (slugClean.includes(cleanKeyphrase.replace(/[^a-z0-9]+/g, ' ')) ||
-      (keyphraseWords.length > 0 && keyphraseWords.every((w) => slugClean.includes(w))));
+    (slug === '/' ||
+      slugClean.includes(cleanKeyphrase.replace(/[^a-z0-9]+/g, ' ').trim()) ||
+      (wordsForSlugCheck.length > 0 && wordsForSlugCheck.every((w) => slugClean.includes(w))));
 
   const isGoodLength = keyphraseWordCount >= 2 && keyphraseWordCount <= 4;
+  const allKeyphraseChecksPassed = inTitle && inDescription && inSlug && isGoodLength;
 
   return (
     <div
@@ -408,6 +442,7 @@ export function SeoSettingsModal({
                           ? `OpenRouter Free${aiSuggestion.meta.keySlot ? ` #${aiSuggestion.meta.keySlot}` : ''}`
                           : 'Gemini Fallback'}{' '}
                         · {aiSuggestion.meta.model.split('/').pop()} · {(aiSuggestion.meta.latencyMs / 1000).toFixed(1)}s
+                        {aiSuggestion.checks?.allPassed ? ' · 6/6 Verified' : ''}
                       </span>
                       <div style={{ display: 'flex', gap: '6px' }}>
                         <button
@@ -426,6 +461,36 @@ export function SeoSettingsModal({
                         </button>
                       </div>
                     </div>
+
+                    {aiSuggestion.checks && (
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                        {[
+                          { label: 'In Title', ok: aiSuggestion.checks.inTitle },
+                          { label: 'In Description', ok: aiSuggestion.checks.inDescription },
+                          { label: 'In URL Slug', ok: aiSuggestion.checks.inSlug },
+                          { label: 'Optimal Length', ok: aiSuggestion.checks.titleLenOk && aiSuggestion.checks.descLenOk },
+                        ].map((chk) => (
+                          <span
+                            key={chk.label}
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '4px',
+                              padding: '2px 7px',
+                              borderRadius: '999px',
+                              fontSize: '0.67rem',
+                              fontWeight: 600,
+                              backgroundColor: chk.ok ? 'rgba(16, 185, 129, 0.2)' : 'rgba(245, 158, 11, 0.2)',
+                              color: chk.ok ? '#a7f3d0' : '#fde68a',
+                              border: `1px solid ${chk.ok ? 'rgba(52, 211, 153, 0.38)' : 'rgba(251, 191, 36, 0.38)'}`,
+                            }}
+                          >
+                            {chk.ok ? <Check size={10} /> : <AlertCircle size={10} />}
+                            {chk.label}
+                          </span>
+                        ))}
+                      </div>
+                    )}
 
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '0.76rem' }}>
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', padding: '8px 10px', borderRadius: '8px', backgroundColor: 'rgba(255,255,255,0.06)' }}>
@@ -486,11 +551,12 @@ export function SeoSettingsModal({
                             type="button"
                             onClick={() => {
                               navigator.clipboard?.writeText(aiSuggestion.seo.excerpt || '').catch(() => {});
-                              setAppliedNotice('Copied excerpt to clipboard!');
+                              setCopiedExcerpt(true);
+                              setTimeout(() => setCopiedExcerpt(false), 1800);
                             }}
                             style={{ padding: '4px 8px', borderRadius: '5px', border: '1px solid rgba(52, 211, 153, 0.4)', backgroundColor: 'rgba(16, 185, 129, 0.15)', color: '#6ee7b7', fontSize: '0.7rem', fontWeight: 600, cursor: 'pointer', flexShrink: 0 }}
                           >
-                            Copy
+                            {copiedExcerpt ? 'Copied ✓' : 'Copy'}
                           </button>
                         </div>
                       )}
@@ -618,11 +684,11 @@ export function SeoSettingsModal({
                         fontWeight: 600,
                         padding: '2px 8px',
                         borderRadius: '999px',
-                        backgroundColor: inTitle && inDescription && inSlug ? '#dcfce7' : '#fef3c7',
-                        color: inTitle && inDescription && inSlug ? '#15803d' : '#b45309',
+                        backgroundColor: allKeyphraseChecksPassed ? '#dcfce7' : '#fef3c7',
+                        color: allKeyphraseChecksPassed ? '#15803d' : '#b45309',
                       }}
                     >
-                      {inTitle && inDescription && inSlug ? 'All Keyphrase Checks Passed' : 'Needs Optimization'}
+                      {allKeyphraseChecksPassed ? 'All Keyphrase Checks Passed' : 'Needs Optimization'}
                     </span>
                   )}
                 </div>
@@ -753,12 +819,7 @@ export function SeoSettingsModal({
                   <span
                     style={{
                       fontSize: '0.73rem',
-                      color:
-                        seoTitle.length > 60
-                          ? '#ef4444'
-                          : seoTitle.length > 50
-                          ? '#f59e0b'
-                          : '#22c55e',
+                      color: getTitleLengthColor(seoTitle.length),
                       fontWeight: 600,
                     }}
                   >
@@ -795,18 +856,13 @@ export function SeoSettingsModal({
                     style={{
                       height: '100%',
                       width: `${Math.min((seoTitle.length / 60) * 100, 100)}%`,
-                      backgroundColor:
-                        seoTitle.length > 60
-                          ? '#ef4444'
-                          : seoTitle.length > 50
-                          ? '#f59e0b'
-                          : '#22c55e',
+                      backgroundColor: getTitleLengthColor(seoTitle.length),
                       transition: 'width 0.2s',
                     }}
                   />
                 </div>
                 <p style={{ fontSize: '0.73rem', color: '#94a3b8', margin: '4px 0 0' }}>
-                  Ideal: 50–60 characters. Longer titles get truncated in search results.
+                  Ideal: 45–60 characters. Longer titles get truncated in search results.
                 </p>
               </div>
 
@@ -828,12 +884,7 @@ export function SeoSettingsModal({
                   <span
                     style={{
                       fontSize: '0.73rem',
-                      color:
-                        seoDescription.length > 160
-                          ? '#ef4444'
-                          : seoDescription.length > 140
-                          ? '#f59e0b'
-                          : '#22c55e',
+                      color: getDescriptionLengthColor(seoDescription.length),
                       fontWeight: 600,
                     }}
                   >
@@ -872,18 +923,13 @@ export function SeoSettingsModal({
                     style={{
                       height: '100%',
                       width: `${Math.min((seoDescription.length / 160) * 100, 100)}%`,
-                      backgroundColor:
-                        seoDescription.length > 160
-                          ? '#ef4444'
-                          : seoDescription.length > 140
-                          ? '#f59e0b'
-                          : '#22c55e',
+                      backgroundColor: getDescriptionLengthColor(seoDescription.length),
                       transition: 'width 0.2s',
                     }}
                   />
                 </div>
                 <p style={{ fontSize: '0.73rem', color: '#94a3b8', margin: '4px 0 0' }}>
-                  Ideal: 140–160 characters. Google may replace this with page content if it&apos;s not relevant.
+                  Ideal: 130–160 characters. Google may replace this with page content if it&apos;s not relevant.
                 </p>
               </div>
             </div>

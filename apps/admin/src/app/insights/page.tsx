@@ -33,9 +33,10 @@ import {
   Check, 
   ExternalLink,
   Calendar,
-  Sparkles
+  Sparkles,
+  Copy
 } from 'lucide-react';
-import { fetchInsights, saveInsightAction, publishInsightAction, unpublishInsightAction, deleteInsightAction } from './actions';
+import { fetchInsights, saveInsightAction, publishInsightAction, unpublishInsightAction, deleteInsightAction, duplicateInsightAction } from './actions';
 import { RichTextEditor } from '../../components/RichTextEditor';
 import { AiContentAssistPanel } from '../../components/AiContentAssistPanel';
 
@@ -56,6 +57,7 @@ export default function InsightsPage() {
   const [customCategory, setCustomCategory] = useState('');
   const [customTag, setCustomTag] = useState('');
   const [isSaving, setIsSaving] = useState(false);
+  const [duplicatingSlug, setDuplicatingSlug] = useState<string | null>(null);
   const [aiSeoLoading, setAiSeoLoading] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
@@ -181,6 +183,24 @@ export default function InsightsPage() {
       await loadData();
     } catch (err: any) {
       alert(err.message || 'Error deleting article');
+    }
+  };
+
+  const handleDuplicate = async (slug: string) => {
+    setDuplicatingSlug(slug);
+    try {
+      const res = await duplicateInsightAction(slug);
+      if (!res.success) {
+        alert(res.error || 'Error duplicating article');
+        return;
+      }
+      setMessage(`Duplicated as draft "/${res.newSlug}"!`);
+      setTimeout(() => setMessage(null), 4000);
+      await loadData();
+    } catch (err: any) {
+      alert(err?.message || 'Error duplicating article');
+    } finally {
+      setDuplicatingSlug(null);
     }
   };
 
@@ -390,6 +410,26 @@ export default function InsightsPage() {
                     >
                       <Edit3 size={14} />
                       <span>Quick Meta</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleDuplicate(item.slug)}
+                      disabled={duplicatingSlug === item.slug}
+                      title="Duplicate as Draft (clones metadata & Visual Studio layout)"
+                      style={{
+                        padding: '6px 9px',
+                        borderRadius: '6px',
+                        border: '1px solid #cbd5e1',
+                        backgroundColor: '#ffffff',
+                        color: '#334155',
+                        display: 'flex',
+                        alignItems: 'center',
+                        cursor: duplicatingSlug === item.slug ? 'wait' : 'pointer',
+                        opacity: duplicatingSlug === item.slug ? 0.6 : 1,
+                      }}
+                    >
+                      <Copy size={14} />
                     </button>
 
                     <button

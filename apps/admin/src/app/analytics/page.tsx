@@ -31,9 +31,13 @@ import {
   BarChart2, Globe, Users, Eye, TrendingUp, TrendingDown, Bot, Zap, ArrowUpRight,
   Monitor, Smartphone, Tablet, RefreshCw, Activity, MessageSquare,
   Search, ExternalLink, ChevronDown, AlertCircle, Sparkles, Calendar,
-  Download, Copy, Check, Lightbulb, ShieldAlert
+  Download, Copy, Check, Lightbulb, ShieldAlert, Printer, Target, Inbox, ChevronRight
 } from 'lucide-react';
+import Link from 'next/link';
 import { DailyTrendChart } from './DailyTrendChart';
+import { PageDrilldownModal } from './PageDrilldownModal';
+import { LiveActivityPanel } from './LiveActivityPanel';
+import { openExecutivePdfReport } from './pdf-export';
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
@@ -102,6 +106,25 @@ interface AnalyticsComparison {
   previousEndDate: string;
 }
 
+interface AnalyticsFunnel {
+  totalVisitors: number;
+  contentVisitors: number;
+  connectVisitors: number;
+  connectViews: number;
+  totalLeads: number;
+  contactLeads: number;
+  newsletterLeads: number;
+  eventLeads: number;
+  previousLeads: number;
+  leadsDeltaPct: number | null;
+  visitorToConnectRate: number;
+  connectToLeadRate: number;
+  overallConversionRate: number;
+  leadCategories: Array<{ label: string; count: number }>;
+  convertingPages: Array<{ path: string; page_title: string | null; visitors: number; views: number }>;
+  convertingChannels: Array<{ referrer_source: string; visitors: number }>;
+}
+
 interface AnalyticsData {
   summary: AnalyticsSummary;
   comparison?: AnalyticsComparison;
@@ -112,6 +135,7 @@ interface AnalyticsData {
   aiReferrals: AIReferral[];
   aiBotCrawls: AIBotCrawl[];
   dailyTrend: DailyTrend[];
+  funnel?: AnalyticsFunnel;
 }
 
 interface AiBriefingPayload {
@@ -330,7 +354,8 @@ export default function AnalyticsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [lastRefreshed, setLastRefreshed] = useState<Date>(new Date());
-  const [activeTab, setActiveTab] = useState<'overview' | 'ai' | 'pages' | 'audience'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'funnel' | 'live' | 'ai' | 'pages' | 'audience'>('overview');
+  const [drilldownPage, setDrilldownPage] = useState<{ path: string; pageTitle?: string | null } | null>(null);
   const [aiBriefing, setAiBriefing] = useState<AiBriefingPayload | null>(null);
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
@@ -509,6 +534,42 @@ export default function AnalyticsPage() {
     URL.revokeObjectURL(url);
   };
 
+  const handleExportPdf = () => {
+    if (!data) return;
+    openExecutivePdfReport({
+      rangeLabel: activeRangeLabel,
+      startDate: data.summary.startDate,
+      endDate: data.summary.endDate,
+      summary: {
+        uniqueVisitors: data.summary.uniqueVisitors,
+        totalViews: data.summary.totalViews,
+        totalAISessions,
+        totalBotCrawls,
+      },
+      comparison: data.comparison,
+      funnel: data.funnel,
+      aiBriefing: aiBriefing?.briefing || null,
+      topPages: data.topPages,
+      referrerSources: data.referrerSources.map((r) => ({
+        label: REFERRER_META[r.referrer_source]?.label || r.referrer_source,
+        visitors: r.visitors,
+        sessions: r.sessions,
+      })),
+      topCountries: data.topCountries.map((c) => ({
+        code: (c.country || '??').toUpperCase(),
+        name: getCountryName(c.country),
+        visitors: c.visitors,
+        views: c.views,
+      })),
+      aiReferrals: data.aiReferrals.map((a) => ({
+        label: AI_SOURCE_META[a.referrer_source]?.label || a.referrer_source,
+        sessions: a.sessions,
+        unique_visitors: a.unique_visitors,
+        top_pages: a.top_pages || [],
+      })),
+    });
+  };
+
   return (
     <div style={{ display: 'flex', minHeight: '100vh', backgroundColor: '#f8fafc' }}>
       <Sidebar currentPath="/analytics" />
@@ -583,7 +644,26 @@ export default function AnalyticsPage() {
                 }}
               >
                 <Download size={14} color="#3079bd" />
-                Export CSV
+                CSV
+              </button>
+
+              {/* Export PDF Executive Report button */}
+              <button
+                type="button"
+                onClick={handleExportPdf}
+                disabled={loading || !data}
+                title="Open formatted Executive Report to Print or Save as PDF"
+                style={{
+                  display: 'flex', alignItems: 'center', gap: '6px',
+                  padding: '8px 14px', borderRadius: '8px',
+                  border: '1px solid #cbd5e1', backgroundColor: '#004E35',
+                  color: '#ffffff', fontWeight: 600, fontSize: '0.85rem',
+                  cursor: loading || !data ? 'not-allowed' : 'pointer',
+                  opacity: loading || !data ? 0.6 : 1,
+                }}
+              >
+                <Printer size={14} color="#34d399" />
+                PDF Report
               </button>
 
               {/* Refresh button */}
@@ -962,13 +1042,13 @@ export default function AnalyticsPage() {
         </div>
 
         {/* ── Tab Navigation ───────────────────────────────────────── */}
-        <div style={{ display: 'flex', gap: '4px', marginBottom: '24px', backgroundColor: '#f1f5f9', padding: '4px', borderRadius: '10px', width: 'fit-content' }}>
-          {(['overview', 'ai', 'pages', 'audience'] as const).map((tab) => (
+        <div style={{ display: 'flex', gap: '4px', marginBottom: '24px', backgroundColor: '#f1f5f9', padding: '4px', borderRadius: '10px', width: 'fit-content', flexWrap: 'wrap' }}>
+          {(['overview', 'funnel', 'live', 'ai', 'pages', 'audience'] as const).map((tab) => (
             <button
               key={tab}
               onClick={() => setActiveTab(tab)}
               style={{
-                padding: '7px 18px',
+                padding: '7px 16px',
                 borderRadius: '7px',
                 border: 'none',
                 fontWeight: 600,
@@ -978,10 +1058,19 @@ export default function AnalyticsPage() {
                 color: activeTab === tab ? '#0f172a' : '#64748b',
                 boxShadow: activeTab === tab ? '0 1px 3px rgba(0,0,0,0.1)' : 'none',
                 transition: 'all 0.15s ease',
-                textTransform: 'capitalize',
               }}
             >
-              {tab === 'ai' ? '🤖 AI Mentions' : tab === 'overview' ? '📊 Overview' : tab === 'pages' ? '📄 Top Pages' : '🌍 Audience'}
+              {tab === 'ai'
+                ? '🤖 AI Mentions'
+                : tab === 'overview'
+                  ? '📊 Overview'
+                  : tab === 'funnel'
+                    ? `🎯 Funnel & Leads${data?.funnel ? ` (${data.funnel.totalLeads})` : ''}`
+                    : tab === 'live'
+                      ? '🟢 Live (30m)'
+                      : tab === 'pages'
+                        ? '📄 Top Pages'
+                        : '🌍 Audience'}
             </button>
           ))}
         </div>
@@ -1077,6 +1166,203 @@ export default function AnalyticsPage() {
               )}
             </div>
           </div>
+        )}
+
+        {/* ══════════════════════════════════════════════════════════ */}
+        {/* FUNNEL & LEAD ATTRIBUTION TAB                             */}
+        {/* ══════════════════════════════════════════════════════════ */}
+        {activeTab === 'funnel' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '22px' }}>
+            {/* Visual 4-Stage Conversion Funnel */}
+            <div style={{ backgroundColor: '#ffffff', borderRadius: '14px', padding: '24px', border: '1px solid #e2e8f0', boxShadow: '0 1px 4px rgba(0,0,0,0.04)' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', marginBottom: '18px' }}>
+                <div>
+                  <h2 style={{ margin: 0, fontSize: '1.02rem', fontWeight: 700, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <Target size={17} color="#004E35" />
+                    <span>Lead Conversion Funnel ({activeRangeLabel})</span>
+                  </h2>
+                  <p style={{ margin: '3px 0 0', fontSize: '0.78rem', color: '#64748b' }}>
+                    Tracks visitor progression from first visit → reading Envint content → visiting <code>/connect</code> → submitting a lead.
+                  </p>
+                </div>
+                <Link
+                  href="/leads"
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '7px 14px', borderRadius: '8px', backgroundColor: '#004E35', color: '#ffffff', fontSize: '0.8rem', fontWeight: 600, textDecoration: 'none' }}
+                >
+                  <Inbox size={14} />
+                  <span>Open Leads Inbox</span>
+                </Link>
+              </div>
+
+              {data?.funnel ? (
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '14px' }}>
+                  {[
+                    {
+                      step: 'Stage 1',
+                      label: 'Total Site Visitors',
+                      value: data.funnel.totalVisitors,
+                      pctText: '100% baseline',
+                      barPct: 100,
+                      color: '#3079bd',
+                    },
+                    {
+                      step: 'Stage 2',
+                      label: 'Engaged Content Readers',
+                      value: data.funnel.contentVisitors,
+                      pctText: `${data.funnel.totalVisitors > 0 ? Math.round((data.funnel.contentVisitors / data.funnel.totalVisitors) * 100) : 0}% read articles/case studies/services`,
+                      barPct: data.funnel.totalVisitors > 0 ? Math.min(100, (data.funnel.contentVisitors / data.funnel.totalVisitors) * 100) : 0,
+                      color: '#0284c7',
+                    },
+                    {
+                      step: 'Stage 3',
+                      label: 'Visited /connect',
+                      value: data.funnel.connectVisitors,
+                      pctText: `${data.funnel.visitorToConnectRate}% of visitors (${data.funnel.connectViews} views)`,
+                      barPct: data.funnel.totalVisitors > 0 ? Math.min(100, Math.max(4, (data.funnel.connectVisitors / data.funnel.totalVisitors) * 100)) : 0,
+                      color: '#059669',
+                    },
+                    {
+                      step: 'Stage 4',
+                      label: 'Leads Submitted',
+                      value: data.funnel.totalLeads,
+                      pctText: `${data.funnel.overallConversionRate}% site conv. · ${data.funnel.contactLeads} contact · ${data.funnel.newsletterLeads} newsletter`,
+                      barPct: data.funnel.totalVisitors > 0 ? Math.min(100, Math.max(4, (data.funnel.totalLeads / data.funnel.totalVisitors) * 100)) : 0,
+                      color: '#004E35',
+                      delta: true,
+                    },
+                  ].map((s) => (
+                    <div key={s.step} style={{ borderRadius: '12px', border: '1px solid #e2e8f0', padding: '16px', backgroundColor: '#f8fafc', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <span style={{ fontSize: '0.7rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: s.color }}>{s.step}</span>
+                        {s.delta && (
+                          <DeltaBadge
+                            deltaPct={data.funnel!.leadsDeltaPct}
+                            current={data.funnel!.totalLeads}
+                            previous={data.funnel!.previousLeads}
+                            prevRangeLabel={prevRangeLabel}
+                          />
+                        )}
+                      </div>
+                      <div style={{ fontSize: '1.65rem', fontWeight: 800, color: '#0f172a', lineHeight: 1 }}>
+                        {fmtNumber(s.value)}
+                      </div>
+                      <div style={{ fontSize: '0.84rem', fontWeight: 700, color: '#1e293b' }}>{s.label}</div>
+                      <div style={{ height: '6px', borderRadius: '3px', backgroundColor: '#e2e8f0', overflow: 'hidden' }}>
+                        <div style={{ height: '100%', width: `${s.barPct}%`, backgroundColor: s.color, borderRadius: '3px' }} />
+                      </div>
+                      <div style={{ fontSize: '0.72rem', color: '#64748b' }}>{s.pctText}</div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p style={{ color: '#94a3b8', fontSize: '0.85rem' }}>Loading funnel metrics…</p>
+              )}
+            </div>
+
+            {/* Attribution Breakdown */}
+            <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr 1fr', gap: '20px' }}>
+              {/* Content pages visited by /connect visitors */}
+              <div style={{ backgroundColor: '#ffffff', borderRadius: '14px', padding: '20px 22px', border: '1px solid #e2e8f0' }}>
+                <h3 style={{ margin: '0 0 4px', fontSize: '0.94rem', fontWeight: 700, color: '#0f172a' }}>
+                  Top Pages Influencing /connect Visits
+                </h3>
+                <p style={{ margin: '0 0 14px', fontSize: '0.74rem', color: '#64748b' }}>
+                  Pages read by visitors who also visited <code>/connect</code> on the same day.
+                </p>
+                {data?.funnel?.convertingPages.length ? (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                    {data.funnel.convertingPages.map((p) => (
+                      <div
+                        key={p.path}
+                        onClick={() => setDrilldownPage({ path: p.path, pageTitle: p.page_title })}
+                        style={{ padding: '9px 12px', borderRadius: '8px', backgroundColor: '#f8fafc', border: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', cursor: 'pointer' }}
+                      >
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ fontSize: '0.81rem', fontWeight: 600, color: '#0f172a', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {p.page_title || p.path}
+                          </div>
+                          <div style={{ fontSize: '0.71rem', color: '#64748b' }}><code>{p.path}</code></div>
+                        </div>
+                        <span style={{ fontSize: '0.8rem', fontWeight: 800, color: '#004E35', flexShrink: 0 }}>
+                          {p.visitors} {p.visitors === 1 ? 'visitor' : 'visitors'}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p style={{ color: '#94a3b8', fontSize: '0.82rem', margin: 0 }}>No cross-page /connect journeys recorded in this window yet.</p>
+                )}
+              </div>
+
+              {/* Channels driving /connect visitors */}
+              <div style={{ backgroundColor: '#ffffff', borderRadius: '14px', padding: '20px 22px', border: '1px solid #e2e8f0' }}>
+                <h3 style={{ margin: '0 0 4px', fontSize: '0.94rem', fontWeight: 700, color: '#0f172a' }}>
+                  High-Intent Channels
+                </h3>
+                <p style={{ margin: '0 0 14px', fontSize: '0.74rem', color: '#64748b' }}>
+                  Referrer channels of visitors who reached <code>/connect</code>.
+                </p>
+                {data?.funnel?.convertingChannels.length ? (() => {
+                  const maxC = Math.max(...data.funnel!.convertingChannels.map((c) => c.visitors), 1);
+                  return (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                      {data.funnel!.convertingChannels.map((c) => {
+                        const meta = REFERRER_META[c.referrer_source] || { label: c.referrer_source, color: '#64748b' };
+                        return (
+                          <div key={c.referrer_source}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8rem', marginBottom: '4px' }}>
+                              <span style={{ fontWeight: 600, color: '#334155' }}>{meta.label}</span>
+                              <span style={{ fontWeight: 700, color: '#0f172a' }}>{c.visitors}</span>
+                            </div>
+                            <MiniBar value={c.visitors} max={maxC} color={meta.color} />
+                          </div>
+                        );
+                      })}
+                    </div>
+                  );
+                })() : (
+                  <p style={{ color: '#94a3b8', fontSize: '0.82rem', margin: 0 }}>No channel attribution data in this window.</p>
+                )}
+              </div>
+
+              {/* Lead topics breakdown */}
+              <div style={{ backgroundColor: '#ffffff', borderRadius: '14px', padding: '20px 22px', border: '1px solid #e2e8f0' }}>
+                <h3 style={{ margin: '0 0 4px', fontSize: '0.94rem', fontWeight: 700, color: '#0f172a' }}>
+                  Inquiry Topics &amp; Form Mix
+                </h3>
+                <p style={{ margin: '0 0 14px', fontSize: '0.74rem', color: '#64748b' }}>
+                  What prospects asked about in this range.
+                </p>
+                {data?.funnel?.leadCategories.length ? (() => {
+                  const maxL = Math.max(...data.funnel!.leadCategories.map((l) => l.count), 1);
+                  return (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                      {data.funnel!.leadCategories.map((cat) => (
+                        <div key={cat.label}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8rem', marginBottom: '4px' }}>
+                            <span style={{ fontWeight: 600, color: '#334155' }}>{cat.label}</span>
+                            <span style={{ fontWeight: 700, color: '#004E35' }}>{cat.count}</span>
+                          </div>
+                          <MiniBar value={cat.count} max={maxL} color="#004E35" />
+                        </div>
+                      ))}
+                    </div>
+                  );
+                })() : (
+                  <p style={{ color: '#94a3b8', fontSize: '0.82rem', margin: 0 }}>No lead submissions in this date range.</p>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ══════════════════════════════════════════════════════════ */}
+        {/* LIVE ACTIVITY TAB                                         */}
+        {/* ══════════════════════════════════════════════════════════ */}
+        {activeTab === 'live' && (
+          <LiveActivityPanel
+            onSelectPage={(path, pageTitle) => setDrilldownPage({ path, pageTitle })}
+          />
         )}
 
         {/* ══════════════════════════════════════════════════════════ */}
@@ -1208,9 +1494,14 @@ export default function AnalyticsPage() {
             border: '1px solid #e2e8f0', boxShadow: '0 1px 4px rgba(0,0,0,0.04)',
             overflow: 'hidden',
           }}>
-            <div style={{ padding: '20px 24px', borderBottom: '1px solid #f1f5f9', display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <Search size={16} color="#3079bd" />
-              <h2 style={{ margin: 0, fontSize: '1rem', fontWeight: 700, color: '#0f172a' }}>Top Pages by Unique Visitors</h2>
+            <div style={{ padding: '20px 24px', borderBottom: '1px solid #f1f5f9', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <Search size={16} color="#3079bd" />
+                <h2 style={{ margin: 0, fontSize: '1rem', fontWeight: 700, color: '#0f172a' }}>Top Pages by Unique Visitors</h2>
+              </div>
+              <span style={{ fontSize: '0.76rem', color: '#64748b' }}>
+                Click any row for page-level daily trend, referrers &amp; countries
+              </span>
             </div>
             {data?.topPages.length ? (
               <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem' }}>
@@ -1221,17 +1512,28 @@ export default function AnalyticsPage() {
                     <th style={{ padding: '10px 24px', textAlign: 'right', color: '#64748b', fontWeight: 600, fontSize: '0.75rem', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Visitors</th>
                     <th style={{ padding: '10px 24px', textAlign: 'right', color: '#64748b', fontWeight: 600, fontSize: '0.75rem', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Views</th>
                     <th style={{ padding: '10px 24px', textAlign: 'left', color: '#64748b', fontWeight: 600, fontSize: '0.75rem', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Traffic Bar</th>
+                    <th style={{ padding: '10px 20px', textAlign: 'right', color: '#64748b', fontWeight: 600, fontSize: '0.75rem', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Drill-Down</th>
                   </tr>
                 </thead>
                 <tbody>
                   {data.topPages.map((p, i) => {
                     const maxV = parseInt(data.topPages[0]?.unique_visitors ?? '1', 10);
                     return (
-                      <tr key={p.path} style={{ borderTop: '1px solid #f1f5f9' }}>
+                      <tr
+                        key={p.path}
+                        onClick={() => setDrilldownPage({ path: p.path, pageTitle: p.page_title })}
+                        style={{ borderTop: '1px solid #f1f5f9', cursor: 'pointer' }}
+                      >
                         <td style={{ padding: '14px 24px', color: '#94a3b8', fontWeight: 700 }}>{i + 1}</td>
                         <td style={{ padding: '14px 8px' }}>
                           <div style={{ fontWeight: 600, color: '#0f172a' }}>{p.page_title || p.path}</div>
-                          <a href={`https://envintglobal.com${p.path}`} target="_blank" rel="noreferrer" style={{ fontSize: '0.72rem', color: '#3079bd', textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '3px', marginTop: '2px' }}>
+                          <a
+                            href={`https://envintglobal.com${p.path}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            onClick={(e) => e.stopPropagation()}
+                            style={{ fontSize: '0.72rem', color: '#3079bd', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '3px', marginTop: '2px' }}
+                          >
                             {p.path} <ExternalLink size={10} />
                           </a>
                         </td>
@@ -1243,6 +1545,12 @@ export default function AnalyticsPage() {
                         </td>
                         <td style={{ padding: '14px 24px', minWidth: '120px' }}>
                           <MiniBar value={parseInt(p.unique_visitors, 10)} max={maxV} color="#3079bd" />
+                        </td>
+                        <td style={{ padding: '14px 20px', textAlign: 'right' }}>
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', fontSize: '0.76rem', fontWeight: 600, color: '#3079bd' }}>
+                            <span>Inspect</span>
+                            <ChevronRight size={13} />
+                          </span>
                         </td>
                       </tr>
                     );
@@ -1385,6 +1693,19 @@ export default function AnalyticsPage() {
         </div>
 
       </main>
+
+      {drilldownPage && (
+        <PageDrilldownModal
+          path={drilldownPage.path}
+          pageTitle={drilldownPage.pageTitle}
+          rangeMode={rangeMode}
+          days={days}
+          startDate={rangeMode === 'custom' ? appliedRange.startDate : undefined}
+          endDate={rangeMode === 'custom' ? appliedRange.endDate : undefined}
+          rangeLabel={activeRangeLabel}
+          onClose={() => setDrilldownPage(null)}
+        />
+      )}
 
       <style>{`
         @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }

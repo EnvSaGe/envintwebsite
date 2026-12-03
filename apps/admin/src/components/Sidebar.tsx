@@ -11,7 +11,8 @@ import {
   ExternalLink,
   Layers3,
   BarChart2,
-  Inbox
+  Inbox,
+  ShieldCheck
 } from 'lucide-react';
 import { UserButton } from '@clerk/nextjs';
 
@@ -23,6 +24,7 @@ const navItems = [
   { label: 'Shared Templates', href: '/templates', icon: Layers3 },
   { label: 'Insights & Articles', href: '/insights', icon: BookOpen },
   { label: 'Case Studies', href: '/case-studies', icon: Briefcase },
+  { label: 'SEO & Link Audit', href: '/audit', icon: ShieldCheck },
   { label: 'Team & Leadership', href: '/team', icon: Users },
   { label: 'Media Library', href: '/media', icon: ImageIcon },
   { label: 'Settings', href: '/settings', icon: Settings },

@@ -6,8 +6,12 @@ import {
   getLeadSubmissions,
   toggleLeadProcessed,
   deleteLeadSubmission,
+  updateLeadPipelineAction,
+  addLeadNoteAction,
+  deleteLeadNoteAction,
   type LeadSubmissionItem,
   type LeadAiTriage,
+  type LeadPipelineStage,
 } from './actions';
 import {
   Inbox,
@@ -33,7 +37,29 @@ import {
   Check,
   ShieldCheck,
   Briefcase,
+  UserCheck,
+  StickyNote,
+  Plus,
 } from 'lucide-react';
+
+const PIPELINE_STAGES: Array<{
+  id: LeadPipelineStage;
+  label: string;
+  bg: string;
+  color: string;
+  border: string;
+}> = [
+  { id: 'NEW', label: 'New', bg: '#fef3c7', color: '#b45309', border: '#fde68a' },
+  { id: 'CONTACTED', label: 'Contacted', bg: '#eff6ff', color: '#1d4ed8', border: '#bfdbfe' },
+  { id: 'QUALIFIED', label: 'Qualified', bg: '#f3e8ff', color: '#7e22ce', border: '#d8b4fe' },
+  { id: 'PROPOSAL_SENT', label: 'Proposal Sent', bg: '#e0f2fe', color: '#0369a1', border: '#bae6fd' },
+  { id: 'WON', label: 'Won', bg: '#dcfce7', color: '#15803d', border: '#86efac' },
+  { id: 'LOST', label: 'Closed / Lost', bg: '#f1f5f9', color: '#475569', border: '#cbd5e1' },
+];
+
+function getStageMeta(stage: LeadPipelineStage) {
+  return PIPELINE_STAGES.find((s) => s.id === stage) || PIPELINE_STAGES[0];
+}
 
 type FilterTab = 'ALL' | 'CONTACT' | 'NEWSLETTER_ESQ' | 'EVENT_GBC' | 'PENDING';
 
@@ -77,13 +103,18 @@ function formatDateTime(iso: string): string {
 
 export default function LeadsPage() {
   const [leads, setLeads] = useState<LeadSubmissionItem[]>([]);
+  const [teamOptions, setTeamOptions] = useState<string[]>([]);
   const [userRole, setUserRole] = useState<'super_admin' | 'editor'>('editor');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<FilterTab>('ALL');
+  const [stageFilter, setStageFilter] = useState<LeadPipelineStage | 'ALL'>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedLead, setSelectedLead] = useState<LeadSubmissionItem | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [assigneeDraft, setAssigneeDraft] = useState('');
+  const [noteDraft, setNoteDraft] = useState('');
+  const [pipelineSaving, setPipelineSaving] = useState(false);
   const [triageLoading, setTriageLoading] = useState(false);
   const [triageError, setTriageError] = useState<string | null>(null);
   const [draftSubject, setDraftSubject] = useState('');
@@ -93,6 +124,8 @@ export default function LeadsPage() {
   useEffect(() => {
     setTriageError(null);
     setCopiedDraft(false);
+    setNoteDraft('');
+    setAssigneeDraft(selectedLead?.pipeline?.assignee || '');
     if (selectedLead?.aiTriage) {
       setDraftSubject(selectedLead.aiTriage.draftReplySubject || '');
       setDraftBody(selectedLead.aiTriage.draftReplyBody || '');
@@ -101,6 +134,85 @@ export default function LeadsPage() {
       setDraftBody('');
     }
   }, [selectedLead?.id, selectedLead?.aiTriage?.analyzedAt]);
+
+  const handleStageChange = async (lead: LeadSubmissionItem, nextStage: LeadPipelineStage) => {
+    setBusyId(lead.id);
+    setPipelineSaving(true);
+    const res = await updateLeadPipelineAction(lead.id, { stage: nextStage });
+    if (res.success && res.pipeline) {
+      const updatedPipeline = res.pipeline;
+      const nextProcessed = res.isProcessed ?? lead.isProcessed;
+      setLeads((prev) =>
+        prev.map((item) =>
+          item.id === lead.id
+            ? { ...item, pipeline: updatedPipeline, isProcessed: nextProcessed }
+            : item,
+        ),
+      );
+      setSelectedLead((prev) =>
+        prev && prev.id === lead.id
+          ? { ...prev, pipeline: updatedPipeline, isProcessed: nextProcessed }
+          : prev,
+      );
+    } else if (res.error) {
+      setError(res.error);
+    }
+    setBusyId(null);
+    setPipelineSaving(false);
+  };
+
+  const handleSaveAssignee = async (lead: LeadSubmissionItem, nextAssignee: string) => {
+    setPipelineSaving(true);
+    const res = await updateLeadPipelineAction(lead.id, { assignee: nextAssignee || null });
+    if (res.success && res.pipeline) {
+      const updatedPipeline = res.pipeline;
+      setLeads((prev) =>
+        prev.map((item) => (item.id === lead.id ? { ...item, pipeline: updatedPipeline } : item)),
+      );
+      setSelectedLead((prev) =>
+        prev && prev.id === lead.id ? { ...prev, pipeline: updatedPipeline } : prev,
+      );
+    } else if (res.error) {
+      setError(res.error);
+    }
+    setPipelineSaving(false);
+  };
+
+  const handleAddNote = async (lead: LeadSubmissionItem) => {
+    if (!noteDraft.trim()) return;
+    setPipelineSaving(true);
+    const res = await addLeadNoteAction(lead.id, noteDraft);
+    if (res.success && res.pipeline) {
+      const updatedPipeline = res.pipeline;
+      setLeads((prev) =>
+        prev.map((item) => (item.id === lead.id ? { ...item, pipeline: updatedPipeline } : item)),
+      );
+      setSelectedLead((prev) =>
+        prev && prev.id === lead.id ? { ...prev, pipeline: updatedPipeline } : prev,
+      );
+      setNoteDraft('');
+    } else if (res.error) {
+      setError(res.error);
+    }
+    setPipelineSaving(false);
+  };
+
+  const handleDeleteNote = async (lead: LeadSubmissionItem, noteId: string) => {
+    setPipelineSaving(true);
+    const res = await deleteLeadNoteAction(lead.id, noteId);
+    if (res.success && res.pipeline) {
+      const updatedPipeline = res.pipeline;
+      setLeads((prev) =>
+        prev.map((item) => (item.id === lead.id ? { ...item, pipeline: updatedPipeline } : item)),
+      );
+      setSelectedLead((prev) =>
+        prev && prev.id === lead.id ? { ...prev, pipeline: updatedPipeline } : prev,
+      );
+    } else if (res.error) {
+      setError(res.error);
+    }
+    setPipelineSaving(false);
+  };
 
   const handleRunLeadTriage = async (lead: LeadSubmissionItem, forceRefresh = false) => {
     setTriageLoading(true);
@@ -147,6 +259,7 @@ export default function LeadsPage() {
     const res = await getLeadSubmissions();
     if (res.success) {
       setLeads(res.leads);
+      setTeamOptions(res.teamOptions || []);
       if (res.role) setUserRole(res.role);
     } else {
       setError(res.error || 'Could not load leads.');
@@ -179,6 +292,9 @@ export default function LeadsPage() {
       if (activeTab !== 'ALL' && activeTab !== 'PENDING' && lead.formType !== activeTab) {
         return false;
       }
+      if (stageFilter !== 'ALL' && lead.pipeline?.stage !== stageFilter) {
+        return false;
+      }
       if (!q) return true;
       return (
         (lead.fullName || '').toLowerCase().includes(q) ||
@@ -186,10 +302,11 @@ export default function LeadsPage() {
         (lead.company || '').toLowerCase().includes(q) ||
         (lead.category || '').toLowerCase().includes(q) ||
         (lead.location || '').toLowerCase().includes(q) ||
+        (lead.pipeline?.assignee || '').toLowerCase().includes(q) ||
         (lead.message || '').toLowerCase().includes(q)
       );
     });
-  }, [leads, activeTab, searchQuery]);
+  }, [leads, activeTab, stageFilter, searchQuery]);
 
   const handleToggleProcessed = async (lead: LeadSubmissionItem) => {
     setBusyId(lead.id);
@@ -197,10 +314,16 @@ export default function LeadsPage() {
     const res = await toggleLeadProcessed(lead.id, nextState);
     if (res.success) {
       setLeads((prev) =>
-        prev.map((item) => (item.id === lead.id ? { ...item, isProcessed: nextState } : item)),
+        prev.map((item) =>
+          item.id === lead.id
+            ? { ...item, isProcessed: nextState, pipeline: res.pipeline || item.pipeline }
+            : item,
+        ),
       );
       setSelectedLead((prev) =>
-        prev && prev.id === lead.id ? { ...prev, isProcessed: nextState } : prev,
+        prev && prev.id === lead.id
+          ? { ...prev, isProcessed: nextState, pipeline: res.pipeline || prev.pipeline }
+          : prev,
       );
     } else if (res.error) {
       setError(res.error);
@@ -226,6 +349,8 @@ export default function LeadsPage() {
   const handleExportCsv = () => {
     const headers = [
       'Date',
+      'Pipeline Stage',
+      'Assignee',
       'Status',
       'Form Type',
       'Full Name',
@@ -237,10 +362,13 @@ export default function LeadsPage() {
       'AI Service Area',
       'AI Urgency',
       'AI Fit Score',
+      'Internal Notes',
       'Message',
     ];
     const rows = filteredLeads.map((l) => [
       escapeCsvCell(l.createdAt),
+      escapeCsvCell(getStageMeta(l.pipeline?.stage || 'NEW').label),
+      escapeCsvCell(l.pipeline?.assignee || ''),
       escapeCsvCell(l.isProcessed ? 'Handled' : 'Pending'),
       escapeCsvCell(getFormMeta(l.formType).label),
       escapeCsvCell(l.fullName),
@@ -252,6 +380,7 @@ export default function LeadsPage() {
       escapeCsvCell(l.aiTriage?.serviceArea || ''),
       escapeCsvCell(l.aiTriage?.urgency || ''),
       escapeCsvCell(l.aiTriage ? `${l.aiTriage.fitScore}/10` : ''),
+      escapeCsvCell((l.pipeline?.notes || []).map((n) => `[${n.author}] ${n.text}`).join(' | ')),
       escapeCsvCell(l.message),
     ]);
     const csv = [headers.map(escapeCsvCell).join(','), ...rows.map((r) => r.join(','))].join('\n');
@@ -515,27 +644,50 @@ export default function LeadsPage() {
               })}
             </div>
 
-            <div style={{ position: 'relative', minWidth: '250px', flex: '0 1 300px' }}>
-              <Search
-                size={15}
-                color="#94a3b8"
-                style={{ position: 'absolute', left: '11px', top: '50%', transform: 'translateY(-50%)' }}
-              />
-              <input
-                type="search"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search name, email, company, message..."
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+              <select
+                value={stageFilter}
+                onChange={(e) => setStageFilter(e.target.value as LeadPipelineStage | 'ALL')}
                 style={{
-                  width: '100%',
-                  padding: '8px 12px 8px 34px',
+                  padding: '8px 10px',
                   borderRadius: '8px',
                   border: '1px solid #cbd5e1',
-                  fontSize: '0.85rem',
-                  color: '#0f172a',
-                  outline: 'none',
+                  fontSize: '0.82rem',
+                  fontWeight: 600,
+                  color: '#334155',
+                  backgroundColor: '#ffffff',
                 }}
-              />
+              >
+                <option value="ALL">All Stages</option>
+                {PIPELINE_STAGES.map((st) => (
+                  <option key={st.id} value={st.id}>
+                    {st.label}
+                  </option>
+                ))}
+              </select>
+
+              <div style={{ position: 'relative', minWidth: '230px', flex: '0 1 280px' }}>
+                <Search
+                  size={15}
+                  color="#94a3b8"
+                  style={{ position: 'absolute', left: '11px', top: '50%', transform: 'translateY(-50%)' }}
+                />
+                <input
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search name, email, company, owner..."
+                  style={{
+                    width: '100%',
+                    padding: '8px 12px 8px 34px',
+                    borderRadius: '8px',
+                    border: '1px solid #cbd5e1',
+                    fontSize: '0.85rem',
+                    color: '#0f172a',
+                    outline: 'none',
+                  }}
+                />
+              </div>
             </div>
           </div>
 
@@ -553,7 +705,7 @@ export default function LeadsPage() {
               <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.86rem' }}>
                 <thead>
                   <tr style={{ backgroundColor: '#f8fafc', borderBottom: '1px solid #e2e8f0', textAlign: 'left' }}>
-                    <th style={{ padding: '12px 16px', color: '#475569', fontWeight: 600 }}>Status</th>
+                    <th style={{ padding: '12px 16px', color: '#475569', fontWeight: 600 }}>Pipeline Stage</th>
                     <th style={{ padding: '12px 16px', color: '#475569', fontWeight: 600 }}>Type</th>
                     <th style={{ padding: '12px 16px', color: '#475569', fontWeight: 600 }}>Contact</th>
                     <th style={{ padding: '12px 16px', color: '#475569', fontWeight: 600 }}>Organization &amp; Topic</th>
@@ -576,24 +728,56 @@ export default function LeadsPage() {
                           cursor: 'pointer',
                         }}
                       >
-                        <td style={{ padding: '12px 16px', whiteSpace: 'nowrap' }}>
-                          <span
-                            style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '5px',
-                              padding: '3px 9px',
-                              borderRadius: '999px',
-                              fontSize: '0.75rem',
-                              fontWeight: 600,
-                              backgroundColor: lead.isProcessed ? '#f0fdf4' : '#fef3c7',
-                              color: lead.isProcessed ? '#15803d' : '#b45309',
-                              border: `1px solid ${lead.isProcessed ? '#bbf7d0' : '#fde68a'}`,
-                            }}
-                          >
-                            {lead.isProcessed ? <CheckCircle2 size={12} /> : <Clock size={12} />}
-                            {lead.isProcessed ? 'Handled' : 'Pending'}
-                          </span>
+                        <td
+                          style={{ padding: '12px 16px', whiteSpace: 'nowrap' }}
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          {(() => {
+                            const st = getStageMeta(lead.pipeline?.stage || 'NEW');
+                            const noteCount = lead.pipeline?.notes?.length || 0;
+                            return (
+                              <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', alignItems: 'flex-start' }}>
+                                <select
+                                  value={lead.pipeline?.stage || 'NEW'}
+                                  disabled={isBusy}
+                                  onChange={(e) => handleStageChange(lead, e.target.value as LeadPipelineStage)}
+                                  style={{
+                                    padding: '3px 8px',
+                                    borderRadius: '999px',
+                                    fontSize: '0.74rem',
+                                    fontWeight: 700,
+                                    backgroundColor: st.bg,
+                                    color: st.color,
+                                    border: `1px solid ${st.border}`,
+                                    cursor: isBusy ? 'wait' : 'pointer',
+                                    outline: 'none',
+                                  }}
+                                >
+                                  {PIPELINE_STAGES.map((opt) => (
+                                    <option key={opt.id} value={opt.id}>
+                                      {opt.label}
+                                    </option>
+                                  ))}
+                                </select>
+                                {(lead.pipeline?.assignee || noteCount > 0) && (
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.7rem', color: '#64748b' }}>
+                                    {lead.pipeline?.assignee && (
+                                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', fontWeight: 600, color: '#334155' }}>
+                                        <UserCheck size={10} color="#004E35" />
+                                        {lead.pipeline.assignee}
+                                      </span>
+                                    )}
+                                    {noteCount > 0 && (
+                                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '2px' }}>
+                                        <StickyNote size={10} />
+                                        {noteCount}
+                                      </span>
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })()}
                         </td>
                         <td style={{ padding: '12px 16px', whiteSpace: 'nowrap' }}>
                           <span
@@ -913,6 +1097,186 @@ export default function LeadsPage() {
                   }}
                 >
                   {selectedLead.message || 'No message provided.'}
+                </div>
+              </div>
+
+              {/* Pipeline Stage, Team Owner & Internal Notes */}
+              <div
+                style={{
+                  backgroundColor: '#f8fafc',
+                  border: '1px solid #e2e8f0',
+                  borderRadius: '12px',
+                  padding: '14px 16px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '12px',
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
+                  <div style={{ fontSize: '0.8rem', fontWeight: 700, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <UserCheck size={15} color="#004E35" />
+                    <span>Pipeline Stage &amp; Owner</span>
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <input
+                      type="text"
+                      list="envint-team-assignees"
+                      value={assigneeDraft}
+                      onChange={(e) => setAssigneeDraft(e.target.value)}
+                      placeholder="Assign to team member..."
+                      style={{
+                        padding: '5px 9px',
+                        borderRadius: '6px',
+                        border: '1px solid #cbd5e1',
+                        fontSize: '0.78rem',
+                        backgroundColor: '#ffffff',
+                        width: '190px',
+                      }}
+                    />
+                    <datalist id="envint-team-assignees">
+                      {teamOptions.map((name) => (
+                        <option key={name} value={name} />
+                      ))}
+                    </datalist>
+                    <button
+                      type="button"
+                      disabled={pipelineSaving}
+                      onClick={() => handleSaveAssignee(selectedLead, assigneeDraft)}
+                      style={{
+                        padding: '5px 10px',
+                        borderRadius: '6px',
+                        border: 'none',
+                        backgroundColor: '#0f172a',
+                        color: '#ffffff',
+                        fontSize: '0.75rem',
+                        fontWeight: 600,
+                        cursor: pipelineSaving ? 'wait' : 'pointer',
+                      }}
+                    >
+                      Assign
+                    </button>
+                  </div>
+                </div>
+
+                {/* Stage Pills */}
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                  {PIPELINE_STAGES.map((st) => {
+                    const active = (selectedLead.pipeline?.stage || 'NEW') === st.id;
+                    return (
+                      <button
+                        key={st.id}
+                        type="button"
+                        disabled={pipelineSaving}
+                        onClick={() => handleStageChange(selectedLead, st.id)}
+                        style={{
+                          padding: '5px 11px',
+                          borderRadius: '999px',
+                          fontSize: '0.75rem',
+                          fontWeight: 700,
+                          cursor: pipelineSaving ? 'wait' : 'pointer',
+                          backgroundColor: active ? st.bg : '#ffffff',
+                          color: active ? st.color : '#64748b',
+                          border: active ? `1.5px solid ${st.color}` : '1px solid #cbd5e1',
+                        }}
+                      >
+                        {active ? '● ' : ''}
+                        {st.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Internal Team Notes */}
+                <div style={{ paddingTop: '8px', borderTop: '1px solid #e2e8f0' }}>
+                  <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#475569', marginBottom: '6px', display: 'flex', alignItems: 'center', gap: '5px' }}>
+                    <StickyNote size={13} color="#64748b" />
+                    <span>Internal Notes ({selectedLead.pipeline?.notes?.length || 0})</span>
+                  </div>
+
+                  <div style={{ display: 'flex', gap: '6px', marginBottom: '8px' }}>
+                    <input
+                      type="text"
+                      value={noteDraft}
+                      onChange={(e) => setNoteDraft(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          void handleAddNote(selectedLead);
+                        }
+                      }}
+                      placeholder="Add an internal note (e.g. Call scheduled for Friday, sent BRSR deck)..."
+                      style={{
+                        flex: 1,
+                        padding: '7px 10px',
+                        borderRadius: '6px',
+                        border: '1px solid #cbd5e1',
+                        fontSize: '0.8rem',
+                        backgroundColor: '#ffffff',
+                      }}
+                    />
+                    <button
+                      type="button"
+                      disabled={pipelineSaving || !noteDraft.trim()}
+                      onClick={() => handleAddNote(selectedLead)}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '4px',
+                        padding: '7px 12px',
+                        borderRadius: '6px',
+                        border: 'none',
+                        backgroundColor: '#004E35',
+                        color: '#ffffff',
+                        fontSize: '0.76rem',
+                        fontWeight: 600,
+                        cursor: pipelineSaving || !noteDraft.trim() ? 'not-allowed' : 'pointer',
+                        opacity: pipelineSaving || !noteDraft.trim() ? 0.6 : 1,
+                      }}
+                    >
+                      <Plus size={13} />
+                      <span>Add Note</span>
+                    </button>
+                  </div>
+
+                  {selectedLead.pipeline?.notes?.length ? (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', maxHeight: '160px', overflowY: 'auto' }}>
+                      {selectedLead.pipeline.notes.map((note) => (
+                        <div
+                          key={note.id}
+                          style={{
+                            padding: '8px 10px',
+                            borderRadius: '7px',
+                            backgroundColor: '#ffffff',
+                            border: '1px solid #e2e8f0',
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'flex-start',
+                            gap: '8px',
+                          }}
+                        >
+                          <div style={{ fontSize: '0.8rem', color: '#1e293b', lineHeight: 1.45 }}>
+                            <div>{note.text}</div>
+                            <div style={{ fontSize: '0.7rem', color: '#64748b', marginTop: '3px' }}>
+                              <strong>{note.author}</strong> · {formatDateTime(note.createdAt)}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={pipelineSaving}
+                            onClick={() => handleDeleteNote(selectedLead, note.id)}
+                            title="Delete note"
+                            style={{ background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer', padding: '2px' }}
+                          >
+                            <Trash2 size={12} />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div style={{ fontSize: '0.76rem', color: '#94a3b8', fontStyle: 'italic' }}>
+                      No internal notes yet.
+                    </div>
+                  )}
                 </div>
               </div>
 

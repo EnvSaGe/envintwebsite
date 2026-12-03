@@ -19,7 +19,7 @@
  * ============================================================================
  */
 
-import { db, insights, insightCategories, insightTags, categories, tags, eq, and } from '@envint/db';
+import { db, insights, insightCategories, insightTags, categories, tags, pages, eq, and } from '@envint/db';
 import { requireRole, getCurrentUserInfo } from '@/lib/clerk-rbac';
 import { dispatchRevalidation } from '@/lib/revalidate-dispatcher';
 
@@ -245,4 +245,118 @@ export async function deleteInsightAction(slug: string) {
   });
 
   return { success: true };
+}
+
+export async function duplicateInsightAction(slug: string): Promise<{
+  success: boolean;
+  newSlug?: string;
+  title?: string;
+  error?: string;
+}> {
+  try {
+    await requireRole(['super_admin', 'editor']);
+
+    const source = await db.query.insights.findFirst({
+      where: eq(insights.slug, slug),
+      with: { categories: true, tags: true },
+    });
+
+    if (!source) {
+      return { success: false, error: `Article not found: ${slug}` };
+    }
+
+    // Find a unique -copy slug across both insights and pages tables
+    const baseSlug = slug.replace(/-copy(?:-\d+)?$/, '').slice(0, 175);
+    let candidateSlug = `${baseSlug}-copy`;
+    let suffix = 2;
+    while (true) {
+      const [existingInsight, existingPage] = await Promise.all([
+        db.select({ id: insights.id }).from(insights).where(eq(insights.slug, candidateSlug)).limit(1),
+        db.select({ id: pages.id }).from(pages).where(eq(pages.slug, `/${candidateSlug}`)).limit(1),
+      ]);
+      if (existingInsight.length === 0 && existingPage.length === 0) break;
+      candidateSlug = `${baseSlug}-copy-${suffix}`;
+      suffix += 1;
+      if (suffix > 99) {
+        candidateSlug = `${baseSlug}-copy-${Date.now()}`;
+        break;
+      }
+    }
+
+    const newTitle = `${source.title} (Copy)`.slice(0, 300);
+
+    const [inserted] = await db
+      .insert(insights)
+      .values({
+        slug: candidateSlug,
+        title: newTitle,
+        excerpt: source.excerpt,
+        contentFormat: source.contentFormat,
+        contentHtml: source.contentHtml,
+        contentBlocks: source.contentBlocks,
+        schemaVersion: source.schemaVersion,
+        readingTimeMinutes: source.readingTimeMinutes,
+        authorId: source.authorId,
+        coverImageId: source.coverImageId,
+        coverImageUrl: source.coverImageUrl,
+        status: 'DRAFT',
+        scheduledAt: null,
+        seoTitle: source.seoTitle ? `${source.seoTitle} (Copy)`.slice(0, 255) : newTitle.slice(0, 255),
+        seoDescription: source.seoDescription,
+        canonicalUrl: null,
+        ogImageUrl: source.ogImageUrl,
+        noIndex: false,
+        publishedAt: null,
+        updatedAt: new Date(),
+      })
+      .returning({ id: insights.id });
+
+    // Clone category & tag links
+    for (const c of source.categories || []) {
+      await db
+        .insert(insightCategories)
+        .values({ insightId: inserted.id, categoryId: c.categoryId })
+        .onConflictDoNothing();
+    }
+    for (const t of source.tags || []) {
+      await db
+        .insert(insightTags)
+        .values({ insightId: inserted.id, tagId: t.tagId })
+        .onConflictDoNothing();
+    }
+
+    // Also clone linked Visual Studio page tree as DRAFT if it exists
+    const sourcePage = await db.query.pages.findFirst({
+      where: eq(pages.slug, `/${slug}`),
+    });
+    if (sourcePage) {
+      const blocksToClone = sourcePage.draftBlocks || sourcePage.publishedBlocks || sourcePage.contentBlocks || [];
+      await db
+        .insert(pages)
+        .values({
+          slug: `/${candidateSlug}`,
+          title: newTitle.slice(0, 255),
+          h1Heading: sourcePage.h1Heading ? `${sourcePage.h1Heading} (Copy)`.slice(0, 255) : null,
+          layoutTemplate: sourcePage.layoutTemplate,
+          contentBlocks: blocksToClone,
+          draftBlocks: sourcePage.draftBlocks || sourcePage.publishedBlocks || null,
+          publishedBlocks: null,
+          schemaVersion: sourcePage.schemaVersion,
+          status: 'DRAFT',
+          seoTitle: sourcePage.seoTitle ? `${sourcePage.seoTitle} (Copy)`.slice(0, 255) : newTitle.slice(0, 255),
+          seoDescription: sourcePage.seoDescription,
+          canonicalUrl: null,
+          ogImageUrl: sourcePage.ogImageUrl,
+          noIndex: false,
+          publishedAt: null,
+          updatedAt: new Date(),
+        })
+        .onConflictDoNothing();
+    }
+
+    return { success: true, newSlug: candidateSlug, title: newTitle };
+  } catch (err: any) {
+    console.error('[insights] duplicateInsightAction error:', err);
+    return { success: false, error: err?.message || 'Failed to duplicate article.' };
+  }
 }

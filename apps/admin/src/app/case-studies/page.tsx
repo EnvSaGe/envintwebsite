@@ -32,9 +32,10 @@ import {
   X, 
   Check, 
   ExternalLink,
-  Sparkles
+  Sparkles,
+  Copy
 } from 'lucide-react';
-import { fetchImpacts, saveImpactAction, publishImpactAction, unpublishImpactAction, deleteImpactAction } from './actions';
+import { fetchImpacts, saveImpactAction, publishImpactAction, unpublishImpactAction, deleteImpactAction, duplicateImpactAction } from './actions';
 import { RichTextEditor } from '../../components/RichTextEditor';
 import { AiContentAssistPanel } from '../../components/AiContentAssistPanel';
 
@@ -62,6 +63,7 @@ export default function CaseStudiesPage() {
   const [editingImpact, setEditingImpact] = useState<any | null>(null);
   const [customTag, setCustomTag] = useState('');
   const [isSaving, setIsSaving] = useState(false);
+  const [duplicatingSlug, setDuplicatingSlug] = useState<string | null>(null);
   const [aiSeoLoading, setAiSeoLoading] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
@@ -195,6 +197,24 @@ export default function CaseStudiesPage() {
       await loadData();
     } catch (err: any) {
       alert(err.message || 'Error deleting case study');
+    }
+  };
+
+  const handleDuplicate = async (slug: string) => {
+    setDuplicatingSlug(slug);
+    try {
+      const res = await duplicateImpactAction(slug);
+      if (!res.success) {
+        alert(res.error || 'Error duplicating case study');
+        return;
+      }
+      setMessage(`Duplicated as draft "/impact/${res.newSlug}"!`);
+      setTimeout(() => setMessage(null), 4000);
+      await loadData();
+    } catch (err: any) {
+      alert(err?.message || 'Error duplicating case study');
+    } finally {
+      setDuplicatingSlug(null);
     }
   };
 
@@ -385,6 +405,25 @@ export default function CaseStudiesPage() {
                       style={{ padding: '6px 12px', backgroundColor: '#0f172a', color: '#ffffff', borderRadius: '6px', fontSize: '0.82rem', fontWeight: 600 }}
                     >
                       Quick Meta
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDuplicate(item.slug)}
+                      disabled={duplicatingSlug === item.slug}
+                      title="Duplicate as Draft (clones metadata & Visual Studio layout)"
+                      style={{
+                        padding: '6px 9px',
+                        borderRadius: '6px',
+                        border: '1px solid #cbd5e1',
+                        backgroundColor: '#ffffff',
+                        color: '#334155',
+                        display: 'flex',
+                        alignItems: 'center',
+                        cursor: duplicatingSlug === item.slug ? 'wait' : 'pointer',
+                        opacity: duplicatingSlug === item.slug ? 0.6 : 1,
+                      }}
+                    >
+                      <Copy size={14} />
                     </button>
                     <button
                       onClick={() => handleDelete(item.slug, item.title)}

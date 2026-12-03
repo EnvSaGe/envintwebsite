@@ -184,6 +184,11 @@ export async function GET(req: NextRequest) {
       aiBotCrawls,
       dailyTrend,
       previousPeriodStats,
+      funnelPageMetrics,
+      leadRangeMetrics,
+      leadCategoryBreakdown,
+      connectJourneyPages,
+      connectJourneyChannels,
     ] = await Promise.all([
       // Total page views (raw + rolled-up historical days)
       db.execute(sql`
@@ -222,7 +227,7 @@ export async function GET(req: NextRequest) {
         FROM combined
         GROUP BY path
         ORDER BY views DESC
-        LIMIT 10
+        LIMIT 25
       `),
 
       // Top 10 countries (combined raw + rollups)
@@ -372,6 +377,85 @@ export async function GET(req: NextRequest) {
           (SELECT COALESCE(SUM(views), 0) FROM analytics_daily_rollups WHERE ${rollupDateRangeFilter(prevStartDate, prevEndDate)} AND device_type = 'bot' AND bot_agent != '')
             AS prev_bot_crawls
       `),
+
+      // Funnel: Engaged content visitors & /connect visitors
+      db.execute(sql`
+        SELECT
+          (SELECT COUNT(DISTINCT visitor_hash) FROM pageviews WHERE ${dateRangeFilter(range)} AND device_type != 'bot' AND path NOT IN ('/', '/connect', '/connect/')) +
+          (SELECT COALESCE(SUM(unique_visitors), 0) FROM analytics_daily_rollups WHERE ${rollupDateRangeFilter(range.startDateStr, range.endDateStr)} AND device_type != 'bot' AND path NOT IN ('/', '/connect', '/connect/'))
+            AS content_visitors,
+          (SELECT COUNT(DISTINCT visitor_hash) FROM pageviews WHERE ${dateRangeFilter(range)} AND device_type != 'bot' AND (path = '/connect' OR path = '/connect/' OR path LIKE '/connect?%')) +
+          (SELECT COALESCE(SUM(unique_visitors), 0) FROM analytics_daily_rollups WHERE ${rollupDateRangeFilter(range.startDateStr, range.endDateStr)} AND device_type != 'bot' AND (path = '/connect' OR path = '/connect/'))
+            AS connect_visitors,
+          (SELECT COUNT(*) FROM pageviews WHERE ${dateRangeFilter(range)} AND device_type != 'bot' AND (path = '/connect' OR path = '/connect/' OR path LIKE '/connect?%')) +
+          (SELECT COALESCE(SUM(views), 0) FROM analytics_daily_rollups WHERE ${rollupDateRangeFilter(range.startDateStr, range.endDateStr)} AND device_type != 'bot' AND (path = '/connect' OR path = '/connect/'))
+            AS connect_views
+      `),
+
+      // Lead submissions in current & previous range
+      db.execute(sql`
+        SELECT
+          (SELECT COUNT(*) FROM lead_submissions WHERE ${dateRangeFilter(range)}) AS total_leads,
+          (SELECT COUNT(*) FROM lead_submissions WHERE ${dateRangeFilter(range)} AND form_type = 'CONTACT') AS contact_leads,
+          (SELECT COUNT(*) FROM lead_submissions WHERE ${dateRangeFilter(range)} AND form_type = 'NEWSLETTER_ESQ') AS newsletter_leads,
+          (SELECT COUNT(*) FROM lead_submissions WHERE ${dateRangeFilter(range)} AND form_type = 'EVENT_GBC') AS event_leads,
+          (SELECT COUNT(*) FROM lead_submissions WHERE ${previousRangeFilter(range)}) AS prev_total_leads
+      `),
+
+      // Lead inquiry categories in selected range
+      db.execute(sql`
+        SELECT COALESCE(NULLIF(TRIM(category), ''), form_type) AS label, COUNT(*)::bigint AS count
+        FROM lead_submissions
+        WHERE ${dateRangeFilter(range)}
+        GROUP BY 1
+        ORDER BY count DESC
+        LIMIT 8
+      `),
+
+      // Attribution: Top content pages visited by visitors who also visited /connect
+      db.execute(sql`
+        WITH connect_sessions AS (
+          SELECT DISTINCT visitor_hash
+          FROM pageviews
+          WHERE ${dateRangeFilter(range)}
+            AND device_type != 'bot'
+            AND (path = '/connect' OR path = '/connect/' OR path LIKE '/connect?%')
+        )
+        SELECT
+          p.path,
+          MAX(p.page_title) AS page_title,
+          COUNT(DISTINCT p.visitor_hash)::bigint AS visitors,
+          COUNT(*)::bigint AS views
+        FROM pageviews p
+        INNER JOIN connect_sessions c ON c.visitor_hash = p.visitor_hash
+        WHERE ${dateRangeFilter(range)}
+          AND p.device_type != 'bot'
+          AND p.path NOT IN ('/connect', '/connect/')
+        GROUP BY p.path
+        ORDER BY visitors DESC, views DESC
+        LIMIT 8
+      `),
+
+      // Attribution: Top referrer channels of visitors who visited /connect
+      db.execute(sql`
+        WITH connect_sessions AS (
+          SELECT DISTINCT visitor_hash
+          FROM pageviews
+          WHERE ${dateRangeFilter(range)}
+            AND device_type != 'bot'
+            AND (path = '/connect' OR path = '/connect/' OR path LIKE '/connect?%')
+        )
+        SELECT
+          p.referrer_source,
+          COUNT(DISTINCT p.visitor_hash)::bigint AS visitors
+        FROM pageviews p
+        INNER JOIN connect_sessions c ON c.visitor_hash = p.visitor_hash
+        WHERE ${dateRangeFilter(range)}
+          AND p.device_type != 'bot'
+        GROUP BY p.referrer_source
+        ORDER BY visitors DESC
+        LIMIT 8
+      `),
     ]);
 
     const getRows = <T = any>(r: any): T[] => (Array.isArray(r) ? r : (r?.rows ?? []));
@@ -395,6 +479,36 @@ export async function GET(req: NextRequest) {
     const prevVisitors = Number(prevRows[0]?.prev_visitors ?? 0);
     const prevAISessions = Number(prevRows[0]?.prev_ai_sessions ?? 0);
     const prevBotCrawls = Number(prevRows[0]?.prev_bot_crawls ?? 0);
+
+    const funnelPageRow = getRows<{
+      content_visitors?: string | number;
+      connect_visitors?: string | number;
+      connect_views?: string | number;
+    }>(funnelPageMetrics)[0];
+
+    const leadMetricRow = getRows<{
+      total_leads?: string | number;
+      contact_leads?: string | number;
+      newsletter_leads?: string | number;
+      event_leads?: string | number;
+      prev_total_leads?: string | number;
+    }>(leadRangeMetrics)[0];
+
+    const contentVisitors = Math.min(currentVisitors, Number(funnelPageRow?.content_visitors ?? 0));
+    const connectVisitors = Number(funnelPageRow?.connect_visitors ?? 0);
+    const connectViews = Number(funnelPageRow?.connect_views ?? 0);
+    const totalLeads = Number(leadMetricRow?.total_leads ?? 0);
+    const contactLeads = Number(leadMetricRow?.contact_leads ?? 0);
+    const newsletterLeads = Number(leadMetricRow?.newsletter_leads ?? 0);
+    const eventLeads = Number(leadMetricRow?.event_leads ?? 0);
+    const prevTotalLeads = Number(leadMetricRow?.prev_total_leads ?? 0);
+
+    const visitorToConnectRate =
+      currentVisitors > 0 ? Math.round((connectVisitors / currentVisitors) * 10000) / 100 : 0;
+    const connectToLeadRate =
+      connectVisitors > 0 ? Math.round((totalLeads / connectVisitors) * 10000) / 100 : 0;
+    const overallConversionRate =
+      currentVisitors > 0 ? Math.round((totalLeads / currentVisitors) * 10000) / 100 : 0;
 
     const rawDailyTrend = getRows<{ date: string | Date; unique_visitors?: string | number; page_views?: string | number }>(dailyTrend);
     const dateMap = new Map<string, { unique_visitors: string; page_views: string }>();
@@ -461,6 +575,35 @@ export async function GET(req: NextRequest) {
       aiReferrals: aiReferralRows,
       aiBotCrawls: aiBotRows,
       dailyTrend: filledDailyTrend,
+      funnel: {
+        totalVisitors: currentVisitors,
+        contentVisitors,
+        connectVisitors,
+        connectViews,
+        totalLeads,
+        contactLeads,
+        newsletterLeads,
+        eventLeads,
+        previousLeads: prevTotalLeads,
+        leadsDeltaPct: calcDeltaPct(totalLeads, prevTotalLeads),
+        visitorToConnectRate,
+        connectToLeadRate,
+        overallConversionRate,
+        leadCategories: getRows<{ label: string; count: string | number }>(leadCategoryBreakdown).map((r) => ({
+          label: r.label,
+          count: Number(r.count ?? 0),
+        })),
+        convertingPages: getRows<{ path: string; page_title: string | null; visitors: string | number; views: string | number }>(connectJourneyPages).map((r) => ({
+          path: r.path,
+          page_title: r.page_title,
+          visitors: Number(r.visitors ?? 0),
+          views: Number(r.views ?? 0),
+        })),
+        convertingChannels: getRows<{ referrer_source: string; visitors: string | number }>(connectJourneyChannels).map((r) => ({
+          referrer_source: r.referrer_source,
+          visitors: Number(r.visitors ?? 0),
+        })),
+      },
     });
   } catch (err) {
     console.error('[analytics api]', err);
