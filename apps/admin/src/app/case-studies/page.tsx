@@ -36,6 +36,7 @@ import {
 } from 'lucide-react';
 import { fetchImpacts, saveImpactAction, publishImpactAction, unpublishImpactAction, deleteImpactAction } from './actions';
 import { RichTextEditor } from '../../components/RichTextEditor';
+import { AiContentAssistPanel } from '../../components/AiContentAssistPanel';
 
 const STANDARD_CATEGORIES = [
   'Sustainability Integration',
@@ -61,6 +62,7 @@ export default function CaseStudiesPage() {
   const [editingImpact, setEditingImpact] = useState<any | null>(null);
   const [customTag, setCustomTag] = useState('');
   const [isSaving, setIsSaving] = useState(false);
+  const [aiSeoLoading, setAiSeoLoading] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
   const loadData = async () => {
@@ -112,6 +114,48 @@ export default function CaseStudiesPage() {
       await loadData();
     } catch (err: any) {
       alert(err.message || 'Error updating status');
+    }
+  };
+
+  const handleGenerateImpactSeo = async () => {
+    if (!editingImpact) return;
+    const plainBody = String(editingImpact.contentHtml || '')
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!editingImpact.title?.trim() && !plainBody) {
+      alert('Please enter a case study title or body text first.');
+      return;
+    }
+    setAiSeoLoading(true);
+    try {
+      const res = await fetch('/api/ai/seo', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          slug: `/impact/${editingImpact.slug || ''}`,
+          pageTitle: editingImpact.title || '',
+          currentSeoTitle: editingImpact.seoTitle || '',
+          currentSeoDescription: editingImpact.seoDescription || '',
+          contentText: `${editingImpact.summary || ''}\n${plainBody}`.trim(),
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json?.error || `HTTP ${res.status}`);
+      setEditingImpact((prev: any) =>
+        prev
+          ? {
+              ...prev,
+              seoTitle: json.seo.seoTitle || prev.seoTitle,
+              seoDescription: json.seo.seoDescription || prev.seoDescription,
+              summary: prev.summary?.trim() ? prev.summary : json.seo.excerpt || json.seo.seoDescription,
+            }
+          : prev
+      );
+    } catch (err: any) {
+      alert(err?.message || 'Failed to generate SEO metadata with AI.');
+    } finally {
+      setAiSeoLoading(false);
     }
   };
 
@@ -658,6 +702,39 @@ export default function CaseStudiesPage() {
                   </div>
                 </div>
 
+                {/* AI Auto-Tagging & Internal Link Suggester */}
+                <AiContentAssistPanel
+                  itemKey={String(editingImpact.id || editingImpact.slug || 'new-impact')}
+                  contentType="case-study"
+                  slug={editingImpact.slug || ''}
+                  title={editingImpact.title || ''}
+                  summary={editingImpact.summary || ''}
+                  contentHtml={editingImpact.contentHtml || ''}
+                  currentCategories={editingImpact.categories || []}
+                  onApplyCategories={(catsToAdd) => {
+                    setEditingImpact((prev: any) => {
+                      if (!prev) return prev;
+                      const current: string[] = prev.categories || [];
+                      const lower = new Set(current.map((c) => c.toLowerCase()));
+                      const merged = [...current];
+                      for (const c of catsToAdd) {
+                        if (!lower.has(c.toLowerCase())) {
+                          lower.add(c.toLowerCase());
+                          merged.push(c);
+                        }
+                      }
+                      return { ...prev, categories: merged };
+                    });
+                  }}
+                  onInsertLinkHtml={(htmlSnippet) => {
+                    setEditingImpact((prev: any) =>
+                      prev
+                        ? { ...prev, contentHtml: `${prev.contentHtml || ''}\n${htmlSnippet}` }
+                        : prev
+                    );
+                  }}
+                />
+
                 {/* Publish Status */}
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 14px', backgroundColor: '#f8fafc', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
                   <div>
@@ -684,6 +761,62 @@ export default function CaseStudiesPage() {
                     minHeight={300}
                     placeholder="Write the full story and outcomes…"
                   />
+                </div>
+
+                {/* SEO Meta Settings */}
+                <div style={{ border: '1px solid #e2e8f0', borderRadius: '8px', padding: '16px', backgroundColor: '#f8fafc' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '12px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 700, fontSize: '0.88rem', color: '#0f172a' }}>
+                      <Sparkles size={16} color="#3079bd" />
+                      <span>SEO Meta Settings</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleGenerateImpactSeo}
+                      disabled={aiSeoLoading}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '5px',
+                        padding: '5px 11px',
+                        borderRadius: '6px',
+                        border: 'none',
+                        backgroundColor: '#004E35',
+                        color: '#ffffff',
+                        fontSize: '0.75rem',
+                        fontWeight: 600,
+                        cursor: aiSeoLoading ? 'wait' : 'pointer',
+                        opacity: aiSeoLoading ? 0.7 : 1,
+                      }}
+                    >
+                      <Sparkles size={12} color="#34d399" />
+                      <span>{aiSeoLoading ? 'Generating…' : 'Generate with AI'}</span>
+                    </button>
+                  </div>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>
+                        SEO Meta Title
+                      </label>
+                      <input
+                        type="text"
+                        value={editingImpact.seoTitle || ''}
+                        onChange={(e) => setEditingImpact({ ...editingImpact, seoTitle: e.target.value })}
+                        style={{ width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.82rem' }}
+                      />
+                    </div>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>
+                        SEO Meta Description
+                      </label>
+                      <input
+                        type="text"
+                        value={editingImpact.seoDescription || ''}
+                        onChange={(e) => setEditingImpact({ ...editingImpact, seoDescription: e.target.value })}
+                        style={{ width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.82rem' }}
+                      />
+                    </div>
+                  </div>
                 </div>
 
                 <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px', marginTop: '8px' }}>

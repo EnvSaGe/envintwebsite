@@ -28,9 +28,10 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Sidebar } from '@/components/Sidebar';
 import {
-  BarChart2, Globe, Users, Eye, TrendingUp, Bot, Zap, ArrowUpRight,
+  BarChart2, Globe, Users, Eye, TrendingUp, TrendingDown, Bot, Zap, ArrowUpRight,
   Monitor, Smartphone, Tablet, RefreshCw, Activity, MessageSquare,
-  Search, ExternalLink, ChevronDown, AlertCircle, Sparkles
+  Search, ExternalLink, ChevronDown, AlertCircle, Sparkles, Calendar,
+  Download, Copy, Check, Lightbulb, ShieldAlert
 } from 'lucide-react';
 import { DailyTrendChart } from './DailyTrendChart';
 
@@ -40,6 +41,8 @@ interface AnalyticsSummary {
   totalViews: number;
   uniqueVisitors: number;
   days: number;
+  startDate?: string;
+  endDate?: string;
 }
 
 interface TopPage {
@@ -86,8 +89,22 @@ interface DailyTrend {
   page_views: string;
 }
 
+interface AnalyticsComparison {
+  previousViews: number;
+  previousVisitors: number;
+  previousAISessions: number;
+  previousBotCrawls: number;
+  viewsDeltaPct: number | null;
+  visitorsDeltaPct: number | null;
+  aiSessionsDeltaPct: number | null;
+  botCrawlsDeltaPct: number | null;
+  previousStartDate: string;
+  previousEndDate: string;
+}
+
 interface AnalyticsData {
   summary: AnalyticsSummary;
+  comparison?: AnalyticsComparison;
   topPages: TopPage[];
   topCountries: TopCountry[];
   referrerSources: ReferrerSource[];
@@ -95,6 +112,23 @@ interface AnalyticsData {
   aiReferrals: AIReferral[];
   aiBotCrawls: AIBotCrawl[];
   dailyTrend: DailyTrend[];
+}
+
+interface AiBriefingPayload {
+  briefing: {
+    headline: string;
+    highlights: string[];
+    opportunities: string[];
+    watchouts: string[];
+  };
+  meta: {
+    provider: 'openrouter' | 'gemini';
+    model: string;
+    keySlot: number | null;
+    fallbackUsed: boolean;
+    latencyMs: number;
+    generatedAt: string;
+  };
 }
 
 // ── Constants ──────────────────────────────────────────────────────────────────
@@ -194,39 +228,286 @@ function MiniBar({ value, max, color = '#3079bd' }: { value: number; max: number
   );
 }
 
+function csvEscape(val: unknown): string {
+  const s = String(val ?? '');
+  return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+function DeltaBadge({
+  deltaPct,
+  current,
+  previous,
+  prevRangeLabel,
+}: {
+  deltaPct: number | null | undefined;
+  current: number;
+  previous: number | undefined;
+  prevRangeLabel?: string;
+}) {
+  if (previous === undefined) return null;
+
+  let text = '0%';
+  let bg = '#f1f5f9';
+  let fg = '#64748b';
+  let trend: 'up' | 'down' | 'flat' = 'flat';
+
+  if (deltaPct == null) {
+    if (current > 0) {
+      text = 'New';
+      bg = '#ecfdf5';
+      fg = '#059669';
+      trend = 'up';
+    }
+  } else if (deltaPct > 0) {
+    text = `+${deltaPct}%`;
+    bg = '#ecfdf5';
+    fg = '#059669';
+    trend = 'up';
+  } else if (deltaPct < 0) {
+    text = `${deltaPct}%`;
+    bg = '#fef2f2';
+    fg = '#dc2626';
+    trend = 'down';
+  }
+
+  return (
+    <span
+      title={`Previous period${prevRangeLabel ? ` (${prevRangeLabel})` : ''}: ${previous.toLocaleString()}`}
+      style={{
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: '3px',
+        padding: '2px 7px',
+        borderRadius: '9999px',
+        fontSize: '0.72rem',
+        fontWeight: 700,
+        backgroundColor: bg,
+        color: fg,
+        whiteSpace: 'nowrap',
+      }}
+    >
+      {trend === 'up' && <TrendingUp size={11} />}
+      {trend === 'down' && <TrendingDown size={11} />}
+      <span>{text}</span>
+    </span>
+  );
+}
+
 // ── Main component ─────────────────────────────────────────────────────────────
 
+function toLocalIsoDate(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function fmtShortRangeDate(iso: string): string {
+  const parts = iso.split('-');
+  if (parts.length !== 3) return iso;
+  const d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+  return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
 export default function AnalyticsPage() {
+  const todayIso = toLocalIsoDate(new Date());
+  const defaultStartIso = (() => {
+    const d = new Date();
+    d.setDate(d.getDate() - 29);
+    return toLocalIsoDate(d);
+  })();
+
+  const [rangeMode, setRangeMode] = useState<'preset' | 'custom'>('preset');
   const [days, setDays] = useState(30);
+  const [draftStartDate, setDraftStartDate] = useState(defaultStartIso);
+  const [draftEndDate, setDraftEndDate] = useState(todayIso);
+  const [appliedRange, setAppliedRange] = useState<{ startDate: string; endDate: string }>({
+    startDate: defaultStartIso,
+    endDate: todayIso,
+  });
+  const [dateError, setDateError] = useState<string | null>(null);
   const [data, setData] = useState<AnalyticsData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [lastRefreshed, setLastRefreshed] = useState<Date>(new Date());
   const [activeTab, setActiveTab] = useState<'overview' | 'ai' | 'pages' | 'audience'>('overview');
+  const [aiBriefing, setAiBriefing] = useState<AiBriefingPayload | null>(null);
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiError, setAiError] = useState<string | null>(null);
+  const [copiedBriefing, setCopiedBriefing] = useState(false);
 
   const fetchData = useCallback(async () => {
     setLoading(true);
     setError(null);
+    setAiBriefing(null);
+    setAiError(null);
     try {
-      const res = await fetch(`/api/analytics?days=${days}`);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const query =
+        rangeMode === 'custom'
+          ? `startDate=${encodeURIComponent(appliedRange.startDate)}&endDate=${encodeURIComponent(appliedRange.endDate)}`
+          : `days=${days}`;
+      const res = await fetch(`/api/analytics?${query}`);
+      if (!res.ok) {
+        const errBody = await res.json().catch(() => ({}));
+        throw new Error(errBody?.error || `HTTP ${res.status}`);
+      }
       const json = await res.json() as AnalyticsData;
       setData(json);
       setLastRefreshed(new Date());
-    } catch (e) {
-      setError('Failed to load analytics data. Make sure the database migration has been applied.');
+    } catch (e: any) {
+      setError(e?.message || 'Failed to load analytics data. Make sure the database migration has been applied.');
     } finally {
       setLoading(false);
     }
-  }, [days]);
+  }, [rangeMode, days, appliedRange.startDate, appliedRange.endDate]);
 
   useEffect(() => { fetchData(); }, [fetchData]);
+
+  const handleApplyCustomRange = () => {
+    if (!draftStartDate || !draftEndDate) {
+      setDateError('Please select both start and end dates.');
+      return;
+    }
+    if (draftStartDate > draftEndDate) {
+      setDateError('Start date must be on or before end date.');
+      return;
+    }
+    const startMs = new Date(`${draftStartDate}T00:00:00Z`).getTime();
+    const endMs = new Date(`${draftEndDate}T00:00:00Z`).getTime();
+    const spanDays = Math.floor((endMs - startMs) / 86_400_000) + 1;
+    if (spanDays > 366) {
+      setDateError('Custom date range cannot exceed 366 days.');
+      return;
+    }
+    setDateError(null);
+    setAppliedRange({ startDate: draftStartDate, endDate: draftEndDate });
+  };
+
+  const activeRangeLabel =
+    rangeMode === 'custom'
+      ? `${fmtShortRangeDate(appliedRange.startDate)} – ${fmtShortRangeDate(appliedRange.endDate)}`
+      : days === 365
+        ? 'Last 12 Months'
+        : `Last ${days} Days`;
+
+  const effectiveDays = data?.summary?.days ?? days;
 
   // Derived totals for the overview stat cards
   const totalAISessions = data?.aiReferrals?.reduce((s, r) => s + parseInt(r.sessions, 10), 0) ?? 0;
   const totalBotCrawls = data?.aiBotCrawls?.reduce((s, r) => s + parseInt(r.crawl_hits, 10), 0) ?? 0;
   const sparklineData = data?.dailyTrend?.map(d => parseInt(d.unique_visitors, 10)) ?? [];
   const maxDailyVisitors = Math.max(...sparklineData, 1);
+
+  const prevRangeLabel = data?.comparison
+    ? `${fmtShortRangeDate(data.comparison.previousStartDate)} – ${fmtShortRangeDate(data.comparison.previousEndDate)}`
+    : undefined;
+
+  const handleGenerateBriefing = async () => {
+    if (!data) return;
+    setAiLoading(true);
+    setAiError(null);
+    try {
+      const res = await fetch('/api/analytics/ai-summary', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          rangeLabel: activeRangeLabel,
+          summary: data.summary,
+          comparison: data.comparison,
+          topPages: data.topPages,
+          topCountries: data.topCountries,
+          referrerSources: data.referrerSources,
+          deviceBreakdown: data.deviceBreakdown,
+          aiReferrals: data.aiReferrals,
+          aiBotCrawls: data.aiBotCrawls,
+          dailyTrend: data.dailyTrend,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        throw new Error(json?.error || `HTTP ${res.status}`);
+      }
+      setAiBriefing(json as AiBriefingPayload);
+    } catch (e: any) {
+      setAiError(e?.message || 'Could not generate AI briefing. Please try again.');
+    } finally {
+      setAiLoading(false);
+    }
+  };
+
+  const handleCopyBriefing = async () => {
+    if (!aiBriefing) return;
+    const { headline, highlights, opportunities, watchouts } = aiBriefing.briefing;
+    const text = [
+      `Envint Analytics Briefing (${activeRangeLabel})`,
+      headline,
+      '',
+      'Key Highlights:',
+      ...highlights.map((h) => `- ${h}`),
+      '',
+      'Opportunities:',
+      ...opportunities.map((o) => `- ${o}`),
+      ...(watchouts.length ? ['', 'Watchouts:', ...watchouts.map((w) => `- ${w}`)] : []),
+    ].join('\n');
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedBriefing(true);
+      setTimeout(() => setCopiedBriefing(false), 2000);
+    } catch {
+      /* ignore clipboard error */
+    }
+  };
+
+  const handleExportCsv = () => {
+    if (!data) return;
+    const rows: Array<Array<unknown>> = [
+      ['Envint Analytics Report', activeRangeLabel],
+      ['Start Date', data.summary.startDate || '', 'End Date', data.summary.endDate || ''],
+      [],
+      ['SUMMARY METRIC', 'CURRENT PERIOD', 'PREVIOUS PERIOD', 'CHANGE (%)'],
+      ['Unique Visitors', data.summary.uniqueVisitors, data.comparison?.previousVisitors ?? '', data.comparison?.visitorsDeltaPct ?? ''],
+      ['Total Page Views', data.summary.totalViews, data.comparison?.previousViews ?? '', data.comparison?.viewsDeltaPct ?? ''],
+      ['AI Search Visitors', totalAISessions, data.comparison?.previousAISessions ?? '', data.comparison?.aiSessionsDeltaPct ?? ''],
+      ['AI Bot Crawls', totalBotCrawls, data.comparison?.previousBotCrawls ?? '', data.comparison?.botCrawlsDeltaPct ?? ''],
+      [],
+      ['DAILY TREND'],
+      ['Date', 'Unique Visitors', 'Page Views'],
+      ...data.dailyTrend.map((d) => [d.date, d.unique_visitors, d.page_views]),
+      [],
+      ['TOP PAGES'],
+      ['Path', 'Title', 'Views', 'Unique Visitors'],
+      ...data.topPages.map((p) => [p.path, p.page_title || '', p.views, p.unique_visitors]),
+      [],
+      ['TRAFFIC SOURCES'],
+      ['Source', 'Visitors', 'Sessions'],
+      ...data.referrerSources.map((r) => [REFERRER_META[r.referrer_source]?.label || r.referrer_source, r.visitors, r.sessions]),
+      [],
+      ['TOP COUNTRIES'],
+      ['Country Code', 'Country Name', 'Visitors', 'Views'],
+      ...data.topCountries.map((c) => [c.country, getCountryName(c.country), c.visitors, c.views]),
+      [],
+      ['AI SEARCH REFERRALS'],
+      ['AI Engine', 'Sessions', 'Unique Visitors', 'Top Cited Pages'],
+      ...data.aiReferrals.map((a) => [AI_SOURCE_META[a.referrer_source]?.label || a.referrer_source, a.sessions, a.unique_visitors, (a.top_pages || []).join(' | ')]),
+      [],
+      ['AI BOT CRAWLS'],
+      ['Bot Agent', 'Crawl Hits', 'Pages Crawled', 'Last Seen'],
+      ...data.aiBotCrawls.map((b) => [b.bot_agent, b.crawl_hits, b.pages_crawled, b.last_seen]),
+    ];
+
+    const csv = rows.map((r) => r.map(csvEscape).join(',')).join('\r\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    const slugStart = data.summary.startDate || 'start';
+    const slugEnd = data.summary.endDate || 'end';
+    a.href = url;
+    a.download = `envint-analytics-${slugStart}-to-${slugEnd}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
 
   return (
     <div style={{ display: 'flex', minHeight: '100vh', backgroundColor: '#f8fafc' }}>
@@ -246,55 +527,172 @@ export default function AnalyticsPage() {
             </p>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-            {/* Days selector */}
-            <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
-              <select
-                value={days}
-                onChange={(e) => setDays(Number(e.target.value))}
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '8px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+              {/* Range preset / custom selector */}
+              <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                <select
+                  value={rangeMode === 'custom' ? 'custom' : String(days)}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    if (val === 'custom') {
+                      setRangeMode('custom');
+                      setDateError(null);
+                    } else {
+                      setRangeMode('preset');
+                      setDateError(null);
+                      setDays(Number(val));
+                    }
+                  }}
+                  style={{
+                    appearance: 'none',
+                    padding: '8px 36px 8px 14px',
+                    borderRadius: '8px',
+                    border: '1px solid #e2e8f0',
+                    backgroundColor: '#fff',
+                    color: '#0f172a',
+                    fontWeight: 600,
+                    fontSize: '0.85rem',
+                    cursor: 'pointer',
+                    boxShadow: '0 1px 3px rgba(0,0,0,0.05)',
+                  }}
+                >
+                  <option value="7">Last 7 days</option>
+                  <option value="14">Last 14 days</option>
+                  <option value="30">Last 30 days</option>
+                  <option value="90">Last 90 days</option>
+                  <option value="365">Last 12 months</option>
+                  <option value="custom">Custom range…</option>
+                </select>
+                <ChevronDown size={14} style={{ position: 'absolute', right: '10px', color: '#64748b', pointerEvents: 'none' }} />
+              </div>
+
+              {/* Export CSV button */}
+              <button
+                type="button"
+                onClick={handleExportCsv}
+                disabled={loading || !data}
+                title="Download CSV report for the selected date range"
                 style={{
-                  appearance: 'none',
-                  padding: '8px 36px 8px 14px',
-                  borderRadius: '8px',
-                  border: '1px solid #e2e8f0',
-                  backgroundColor: '#fff',
-                  color: '#0f172a',
-                  fontWeight: 600,
-                  fontSize: '0.85rem',
-                  cursor: 'pointer',
-                  boxShadow: '0 1px 3px rgba(0,0,0,0.05)',
+                  display: 'flex', alignItems: 'center', gap: '6px',
+                  padding: '8px 14px', borderRadius: '8px',
+                  border: '1px solid #e2e8f0', backgroundColor: '#fff',
+                  color: '#0f172a', fontWeight: 600, fontSize: '0.85rem',
+                  cursor: loading || !data ? 'not-allowed' : 'pointer',
+                  opacity: loading || !data ? 0.6 : 1,
                 }}
               >
-                <option value={7}>Last 7 days</option>
-                <option value={14}>Last 14 days</option>
-                <option value={30}>Last 30 days</option>
-                <option value={90}>Last 90 days</option>
-                <option value={365}>Last 12 months</option>
-              </select>
-              <ChevronDown size={14} style={{ position: 'absolute', right: '10px', color: '#64748b', pointerEvents: 'none' }} />
+                <Download size={14} color="#3079bd" />
+                Export CSV
+              </button>
+
+              {/* Refresh button */}
+              <button
+                onClick={fetchData}
+                disabled={loading}
+                style={{
+                  display: 'flex', alignItems: 'center', gap: '6px',
+                  padding: '8px 14px', borderRadius: '8px',
+                  border: '1px solid #e2e8f0', backgroundColor: '#fff',
+                  color: '#475569', fontWeight: 600, fontSize: '0.85rem', cursor: 'pointer',
+                }}
+              >
+                <RefreshCw size={14} style={{ animation: loading ? 'spin 1s linear infinite' : 'none' }} />
+                Refresh
+              </button>
             </div>
 
-            {/* Refresh button */}
-            <button
-              onClick={fetchData}
-              disabled={loading}
-              style={{
-                display: 'flex', alignItems: 'center', gap: '6px',
-                padding: '8px 14px', borderRadius: '8px',
-                border: '1px solid #e2e8f0', backgroundColor: '#fff',
-                color: '#475569', fontWeight: 600, fontSize: '0.85rem', cursor: 'pointer',
-              }}
-            >
-              <RefreshCw size={14} style={{ animation: loading ? 'spin 1s linear infinite' : 'none' }} />
-              Refresh
-            </button>
+            {/* Custom Date Range Picker */}
+            {rangeMode === 'custom' && (
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                  flexWrap: 'wrap',
+                  padding: '8px 12px',
+                  borderRadius: '10px',
+                  border: '1px solid #cbd5e1',
+                  backgroundColor: '#ffffff',
+                  boxShadow: '0 2px 6px rgba(15, 23, 42, 0.06)',
+                }}
+              >
+                <Calendar size={14} color="#3079bd" />
+                <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.78rem', fontWeight: 600, color: '#475569' }}>
+                  <span>From</span>
+                  <input
+                    type="date"
+                    value={draftStartDate}
+                    max={draftEndDate || todayIso}
+                    onChange={(e) => {
+                      setDraftStartDate(e.target.value);
+                      setDateError(null);
+                    }}
+                    style={{
+                      padding: '5px 8px',
+                      borderRadius: '6px',
+                      border: '1px solid #cbd5e1',
+                      fontSize: '0.8rem',
+                      color: '#0f172a',
+                      backgroundColor: '#f8fafc',
+                    }}
+                  />
+                </label>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.78rem', fontWeight: 600, color: '#475569' }}>
+                  <span>To</span>
+                  <input
+                    type="date"
+                    value={draftEndDate}
+                    min={draftStartDate}
+                    max={todayIso}
+                    onChange={(e) => {
+                      setDraftEndDate(e.target.value);
+                      setDateError(null);
+                    }}
+                    style={{
+                      padding: '5px 8px',
+                      borderRadius: '6px',
+                      border: '1px solid #cbd5e1',
+                      fontSize: '0.8rem',
+                      color: '#0f172a',
+                      backgroundColor: '#f8fafc',
+                    }}
+                  />
+                </label>
+                <button
+                  type="button"
+                  onClick={handleApplyCustomRange}
+                  disabled={loading}
+                  style={{
+                    padding: '6px 14px',
+                    borderRadius: '6px',
+                    border: 'none',
+                    backgroundColor: '#3079bd',
+                    color: '#ffffff',
+                    fontSize: '0.8rem',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                  }}
+                >
+                  Apply
+                </button>
+              </div>
+            )}
+
+            {dateError && (
+              <span style={{ fontSize: '0.75rem', color: '#dc2626', fontWeight: 600 }}>
+                {dateError}
+              </span>
+            )}
           </div>
         </div>
 
         {/* Last refreshed */}
         <p style={{ fontSize: '0.76rem', color: '#94a3b8', marginBottom: '24px', marginTop: '-16px' }}>
-          Last refreshed: {lastRefreshed.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })} •
-          Showing last {days} days of data
+          Last refreshed: {lastRefreshed.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })} •{' '}
+          {rangeMode === 'custom'
+            ? `Showing ${activeRangeLabel} (${effectiveDays} ${effectiveDays === 1 ? 'day' : 'days'})`
+            : `Showing last ${days} days of data`}
         </p>
 
         {/* Error state */}
@@ -311,18 +709,24 @@ export default function AnalyticsPage() {
         )}
 
         {/* ── Stat Cards ───────────────────────────────────────────── */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '18px', marginBottom: '32px' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '18px', marginBottom: '24px' }}>
           {[
             {
               label: 'Unique Visitors',
               value: data ? fmtNumber(data.summary.uniqueVisitors) : '—',
+              currentNum: data?.summary.uniqueVisitors ?? 0,
+              previousNum: data?.comparison?.previousVisitors,
+              deltaPct: data?.comparison?.visitorsDeltaPct,
               icon: Users, color: '#3079bd',
-              subtitle: `Total people who visited`,
+              subtitle: `vs previous ${effectiveDays}d period`,
               sparkData: sparklineData,
             },
             {
               label: 'Total Page Views',
               value: data ? fmtNumber(data.summary.totalViews) : '—',
+              currentNum: data?.summary.totalViews ?? 0,
+              previousNum: data?.comparison?.previousViews,
+              deltaPct: data?.comparison?.viewsDeltaPct,
               icon: Eye, color: '#45b653',
               subtitle: `Human visits (bots excluded)`,
               sparkData: data?.dailyTrend?.map(d => parseInt(d.page_views, 10)) ?? [],
@@ -330,6 +734,9 @@ export default function AnalyticsPage() {
             {
               label: 'AI Search Visitors',
               value: data ? fmtNumber(totalAISessions) : '—',
+              currentNum: totalAISessions,
+              previousNum: data?.comparison?.previousAISessions,
+              deltaPct: data?.comparison?.aiSessionsDeltaPct,
               icon: Sparkles, color: '#7c3aed',
               subtitle: `ChatGPT · Grok · Perplexity · Claude`,
               sparkData: [],
@@ -337,6 +744,9 @@ export default function AnalyticsPage() {
             {
               label: 'AI Bot Crawls',
               value: data ? fmtNumber(totalBotCrawls) : '—',
+              currentNum: totalBotCrawls,
+              previousNum: data?.comparison?.previousBotCrawls,
+              deltaPct: data?.comparison?.botCrawlsDeltaPct,
               icon: Bot, color: '#f59e0b',
               subtitle: `GPTBot · PerplexityBot · ClaudeBot`,
               sparkData: [],
@@ -362,13 +772,193 @@ export default function AnalyticsPage() {
                   <Sparkline data={card.sparkData} color={card.color} />
                 )}
               </div>
-              <div style={{ fontSize: '1.75rem', fontWeight: 800, color: '#0f172a', lineHeight: 1 }}>
-                {loading ? <div style={{ width: '60px', height: '28px', backgroundColor: '#f1f5f9', borderRadius: '6px' }} /> : card.value}
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                <div style={{ fontSize: '1.75rem', fontWeight: 800, color: '#0f172a', lineHeight: 1 }}>
+                  {loading ? <div style={{ width: '60px', height: '28px', backgroundColor: '#f1f5f9', borderRadius: '6px' }} /> : card.value}
+                </div>
+                {!loading && data?.comparison && (
+                  <DeltaBadge
+                    deltaPct={card.deltaPct}
+                    current={card.currentNum}
+                    previous={card.previousNum}
+                    prevRangeLabel={prevRangeLabel}
+                  />
+                )}
               </div>
               <div style={{ fontSize: '0.82rem', fontWeight: 700, color: '#334155', marginTop: '6px' }}>{card.label}</div>
               <div style={{ fontSize: '0.74rem', color: '#94a3b8', marginTop: '2px' }}>{card.subtitle}</div>
             </div>
           ))}
+        </div>
+
+        {/* ── AI Executive Briefing Panel ──────────────────────────── */}
+        <div
+          style={{
+            background: 'linear-gradient(135deg, #0f172a 0%, #16243d 65%, #0b3a2c 100%)',
+            borderRadius: '14px',
+            padding: '20px 24px',
+            marginBottom: '26px',
+            color: '#f8fafc',
+            border: '1px solid rgba(148, 163, 184, 0.2)',
+            boxShadow: '0 8px 24px rgba(15, 23, 42, 0.12)',
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+              <div
+                style={{
+                  width: '38px',
+                  height: '38px',
+                  borderRadius: '10px',
+                  backgroundColor: 'rgba(16, 185, 129, 0.18)',
+                  border: '1px solid rgba(52, 211, 153, 0.35)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  color: '#34d399',
+                  flexShrink: 0,
+                }}
+              >
+                <Sparkles size={18} />
+              </div>
+              <div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                  <h2 style={{ fontSize: '0.98rem', fontWeight: 700, margin: 0, color: '#ffffff' }}>
+                    AI Executive Briefing
+                  </h2>
+                  <span style={{ fontSize: '0.7rem', fontWeight: 600, padding: '2px 8px', borderRadius: '9999px', backgroundColor: 'rgba(56, 189, 248, 0.16)', color: '#7dd3fc' }}>
+                    {activeRangeLabel}
+                  </span>
+                  {aiBriefing?.meta && (
+                    <span
+                      style={{
+                        fontSize: '0.68rem',
+                        fontWeight: 600,
+                        padding: '2px 8px',
+                        borderRadius: '9999px',
+                        backgroundColor: aiBriefing.meta.provider === 'gemini' ? 'rgba(168, 85, 247, 0.22)' : 'rgba(16, 185, 129, 0.2)',
+                        color: aiBriefing.meta.provider === 'gemini' ? '#d8b4fe' : '#6ee7b7',
+                      }}
+                    >
+                      {aiBriefing.meta.provider === 'openrouter'
+                        ? `OpenRouter Free${aiBriefing.meta.keySlot ? ` #${aiBriefing.meta.keySlot}` : ''}`
+                        : 'Gemini Fallback'}{' '}
+                      · {aiBriefing.meta.model.split('/').pop()} · {(aiBriefing.meta.latencyMs / 1000).toFixed(1)}s
+                    </span>
+                  )}
+                </div>
+                <p style={{ fontSize: '0.78rem', color: '#cbd5e1', margin: '3px 0 0' }}>
+                  Instant data-backed summary, growth opportunities, and watchouts for leadership.
+                </p>
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              {aiBriefing && (
+                <button
+                  type="button"
+                  onClick={handleCopyBriefing}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    padding: '7px 12px',
+                    borderRadius: '8px',
+                    border: '1px solid rgba(148, 163, 184, 0.3)',
+                    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+                    color: '#e2e8f0',
+                    fontSize: '0.78rem',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                  }}
+                >
+                  {copiedBriefing ? <Check size={13} color="#34d399" /> : <Copy size={13} />}
+                  <span>{copiedBriefing ? 'Copied' : 'Copy'}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleGenerateBriefing}
+                disabled={aiLoading || loading || !data}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '7px',
+                  padding: '8px 16px',
+                  borderRadius: '8px',
+                  border: 'none',
+                  backgroundColor: '#10b981',
+                  color: '#022c22',
+                  fontSize: '0.82rem',
+                  fontWeight: 700,
+                  cursor: aiLoading || loading || !data ? 'not-allowed' : 'pointer',
+                  opacity: aiLoading || loading || !data ? 0.65 : 1,
+                  boxShadow: '0 2px 10px rgba(16, 185, 129, 0.3)',
+                }}
+              >
+                <Sparkles size={14} style={{ animation: aiLoading ? 'spin 1.2s linear infinite' : 'none' }} />
+                <span>{aiLoading ? 'Analyzing metrics…' : aiBriefing ? 'Regenerate Briefing' : 'Generate AI Briefing'}</span>
+              </button>
+            </div>
+          </div>
+
+          {aiError && (
+            <div style={{ marginTop: '14px', padding: '10px 14px', borderRadius: '8px', backgroundColor: 'rgba(239, 68, 68, 0.16)', border: '1px solid rgba(248, 113, 113, 0.35)', color: '#fecaca', fontSize: '0.8rem', display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <AlertCircle size={15} />
+              <span>{aiError}</span>
+            </div>
+          )}
+
+          {aiBriefing && (
+            <div style={{ marginTop: '18px', paddingTop: '16px', borderTop: '1px solid rgba(148, 163, 184, 0.2)' }}>
+              <p style={{ fontSize: '0.96rem', fontWeight: 700, color: '#ffffff', margin: '0 0 14px', lineHeight: 1.45 }}>
+                {aiBriefing.briefing.headline}
+              </p>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '14px' }}>
+                {aiBriefing.briefing.highlights.length > 0 && (
+                  <div style={{ backgroundColor: 'rgba(255, 255, 255, 0.05)', borderRadius: '10px', padding: '14px 16px', border: '1px solid rgba(52, 211, 153, 0.2)' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.76rem', fontWeight: 700, color: '#6ee7b7', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: '8px' }}>
+                      <TrendingUp size={13} />
+                      <span>Key Highlights</span>
+                    </div>
+                    <ul style={{ margin: 0, paddingLeft: '16px', display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '0.81rem', color: '#e2e8f0', lineHeight: 1.45 }}>
+                      {aiBriefing.briefing.highlights.map((item, idx) => (
+                        <li key={idx}>{item}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                {aiBriefing.briefing.opportunities.length > 0 && (
+                  <div style={{ backgroundColor: 'rgba(255, 255, 255, 0.05)', borderRadius: '10px', padding: '14px 16px', border: '1px solid rgba(56, 189, 248, 0.22)' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.76rem', fontWeight: 700, color: '#7dd3fc', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: '8px' }}>
+                      <Lightbulb size={13} />
+                      <span>Actionable Opportunities</span>
+                    </div>
+                    <ul style={{ margin: 0, paddingLeft: '16px', display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '0.81rem', color: '#e2e8f0', lineHeight: 1.45 }}>
+                      {aiBriefing.briefing.opportunities.map((item, idx) => (
+                        <li key={idx}>{item}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                {aiBriefing.briefing.watchouts.length > 0 && (
+                  <div style={{ backgroundColor: 'rgba(255, 255, 255, 0.05)', borderRadius: '10px', padding: '14px 16px', border: '1px solid rgba(251, 191, 36, 0.25)' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.76rem', fontWeight: 700, color: '#fcd34d', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: '8px' }}>
+                      <ShieldAlert size={13} />
+                      <span>Watchouts</span>
+                    </div>
+                    <ul style={{ margin: 0, paddingLeft: '16px', display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '0.81rem', color: '#e2e8f0', lineHeight: 1.45 }}>
+                      {aiBriefing.briefing.watchouts.map((item, idx) => (
+                        <li key={idx}>{item}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
         </div>
 
         {/* ── Tab Navigation ───────────────────────────────────────── */}
@@ -403,7 +993,11 @@ export default function AnalyticsPage() {
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '22px' }}>
 
             {/* Daily Trend Chart */}
-            <DailyTrendChart data={data?.dailyTrend ?? []} days={days} />
+            <DailyTrendChart
+              data={data?.dailyTrend ?? []}
+              days={effectiveDays}
+              rangeLabel={activeRangeLabel}
+            />
 
             {/* Referrer Sources */}
             <div style={{

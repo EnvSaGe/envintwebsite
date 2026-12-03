@@ -23,6 +23,7 @@
  */
 
 import React, { useState } from 'react';
+import type { PageBlockTree } from '@envint/shared';
 import {
   Search,
   Share2,
@@ -34,11 +35,68 @@ import {
   BarChart2,
   Info,
   Target,
+  Sparkles,
+  Loader2,
+  AlertCircle,
 } from 'lucide-react';
+
+function extractTreePlainText(tree?: PageBlockTree): string {
+  if (!tree?.nodes) return '';
+  const parts: string[] = [];
+  const visited = new Set<string>();
+  const visit = (id: string) => {
+    if (visited.has(id)) return;
+    visited.add(id);
+    const node = tree.nodes[id];
+    if (!node) return;
+    const low = id.toLowerCase();
+    if (!low.includes('cta') && !low.includes('meta')) {
+      if (node.type === 'heading' && node.content?.text) {
+        parts.push(String(node.content.text).trim());
+      } else if (node.type === 'paragraph' || node.type === 'rich-text') {
+        const raw = typeof node.content?.html === 'string'
+          ? node.content.html
+          : String(node.content?.text || '');
+        const plain = raw
+          .replace(/<[^>]+>/g, ' ')
+          .replace(/&amp;/g, '&')
+          .replace(/&nbsp;/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim();
+        if (plain && !/^connect with our advisory teams/i.test(plain)) {
+          parts.push(plain);
+        }
+      }
+    }
+    if (Array.isArray(node.children)) {
+      for (const childId of node.children) visit(childId);
+    }
+  };
+  for (const rootId of tree.rootIds || []) visit(rootId);
+  return parts.join('\n').slice(0, 5500);
+}
+
+interface AiSeoSuggestion {
+  seo: {
+    focusKeyphrase: string;
+    seoTitle: string;
+    seoDescription: string;
+    excerpt?: string;
+    reasoning?: string;
+  };
+  meta: {
+    provider: 'openrouter' | 'gemini';
+    model: string;
+    keySlot: number | null;
+    fallbackUsed: boolean;
+    latencyMs: number;
+  };
+}
 
 export interface SeoSettingsModalProps {
   slug: string;
   pageTitle: string;
+  tree?: PageBlockTree;
   seoTitle: string;
   seoDescription: string;
   focusKeyphrase?: string;
@@ -59,6 +117,7 @@ export interface SeoSettingsModalProps {
 export function SeoSettingsModal({
   slug,
   pageTitle,
+  tree,
   seoTitle,
   seoDescription,
   focusKeyphrase = '',
@@ -69,6 +128,51 @@ export function SeoSettingsModal({
   onClose,
 }: SeoSettingsModalProps) {
   const [activeTab, setActiveTab] = useState<'search' | 'social' | 'advanced'>('search');
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiError, setAiError] = useState<string | null>(null);
+  const [aiSuggestion, setAiSuggestion] = useState<AiSeoSuggestion | null>(null);
+  const [appliedNotice, setAppliedNotice] = useState<string | null>(null);
+
+  const handleGenerateSeo = async () => {
+    setAiLoading(true);
+    setAiError(null);
+    setAppliedNotice(null);
+    try {
+      const contentText = extractTreePlainText(tree);
+      const res = await fetch('/api/ai/seo', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          slug,
+          pageTitle,
+          currentSeoTitle: seoTitle,
+          currentSeoDescription: seoDescription,
+          currentFocusKeyphrase: focusKeyphrase,
+          contentText,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        throw new Error(json?.error || `HTTP ${res.status}`);
+      }
+      setAiSuggestion(json as AiSeoSuggestion);
+    } catch (err: any) {
+      setAiError(err?.message || 'Could not generate SEO suggestions. Please try again.');
+    } finally {
+      setAiLoading(false);
+    }
+  };
+
+  const handleApplyAllSeo = () => {
+    if (!aiSuggestion) return;
+    onUpdate({
+      focusKeyphrase: aiSuggestion.seo.focusKeyphrase,
+      seoTitle: aiSuggestion.seo.seoTitle,
+      seoDescription: aiSuggestion.seo.seoDescription,
+    });
+    setAppliedNotice('Applied all AI SEO fields! Remember to Save or Publish the page.');
+    setAiSuggestion(null);
+  };
 
   const cleanKeyphrase = focusKeyphrase.trim().toLowerCase();
   const keyphraseWords = cleanKeyphrase ? cleanKeyphrase.split(/\s+/).filter(Boolean) : [];
@@ -220,6 +324,187 @@ export function SeoSettingsModal({
           {/* SEARCH ENGINE TAB */}
           {activeTab === 'search' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
+              {/* 1-Click AI SEO Generator */}
+              <div
+                style={{
+                  background: 'linear-gradient(135deg, #0f172a 0%, #162a42 60%, #0b3a2c 100%)',
+                  borderRadius: '12px',
+                  padding: '14px 16px',
+                  color: '#f8fafc',
+                  border: '1px solid rgba(148, 163, 184, 0.25)',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                    <div
+                      style={{
+                        width: '32px',
+                        height: '32px',
+                        borderRadius: '8px',
+                        backgroundColor: 'rgba(16, 185, 129, 0.18)',
+                        border: '1px solid rgba(52, 211, 153, 0.35)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        color: '#34d399',
+                        flexShrink: 0,
+                      }}
+                    >
+                      <Sparkles size={15} />
+                    </div>
+                    <div>
+                      <div style={{ fontSize: '0.84rem', fontWeight: 700, color: '#ffffff' }}>
+                        AI SEO Generator
+                      </div>
+                      <div style={{ fontSize: '0.72rem', color: '#cbd5e1', marginTop: '1px' }}>
+                        Reads your page content to craft an optimized Focus Keyphrase, Title (≤60), and Meta Description (≤160).
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleGenerateSeo}
+                    disabled={aiLoading}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      padding: '8px 14px',
+                      borderRadius: '8px',
+                      border: 'none',
+                      backgroundColor: '#10b981',
+                      color: '#022c22',
+                      fontSize: '0.78rem',
+                      fontWeight: 700,
+                      cursor: aiLoading ? 'wait' : 'pointer',
+                      opacity: aiLoading ? 0.75 : 1,
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    {aiLoading ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />}
+                    <span>{aiLoading ? 'Generating…' : aiSuggestion ? 'Regenerate' : 'Generate with AI'}</span>
+                  </button>
+                </div>
+
+                {aiError && (
+                  <div style={{ marginTop: '10px', padding: '8px 10px', borderRadius: '6px', backgroundColor: 'rgba(239, 68, 68, 0.18)', border: '1px solid rgba(248, 113, 113, 0.35)', color: '#fecaca', fontSize: '0.75rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <AlertCircle size={13} />
+                    <span>{aiError}</span>
+                  </div>
+                )}
+
+                {appliedNotice && (
+                  <div style={{ marginTop: '10px', padding: '8px 10px', borderRadius: '6px', backgroundColor: 'rgba(16, 185, 129, 0.16)', border: '1px solid rgba(52, 211, 153, 0.35)', color: '#a7f3d0', fontSize: '0.75rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <Check size={13} />
+                    <span>{appliedNotice}</span>
+                  </div>
+                )}
+
+                {aiSuggestion && (
+                  <div style={{ marginTop: '12px', paddingTop: '12px', borderTop: '1px solid rgba(148, 163, 184, 0.2)', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
+                      <span style={{ fontSize: '0.7rem', fontWeight: 600, color: '#6ee7b7' }}>
+                        {aiSuggestion.meta.provider === 'openrouter'
+                          ? `OpenRouter Free${aiSuggestion.meta.keySlot ? ` #${aiSuggestion.meta.keySlot}` : ''}`
+                          : 'Gemini Fallback'}{' '}
+                        · {aiSuggestion.meta.model.split('/').pop()} · {(aiSuggestion.meta.latencyMs / 1000).toFixed(1)}s
+                      </span>
+                      <div style={{ display: 'flex', gap: '6px' }}>
+                        <button
+                          type="button"
+                          onClick={() => setAiSuggestion(null)}
+                          style={{ padding: '4px 10px', borderRadius: '6px', border: '1px solid rgba(148, 163, 184, 0.35)', backgroundColor: 'transparent', color: '#cbd5e1', fontSize: '0.72rem', fontWeight: 600, cursor: 'pointer' }}
+                        >
+                          Discard
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleApplyAllSeo}
+                          style={{ padding: '4px 12px', borderRadius: '6px', border: 'none', backgroundColor: '#34d399', color: '#022c22', fontSize: '0.72rem', fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                        >
+                          <Check size={12} /> Apply All
+                        </button>
+                      </div>
+                    </div>
+
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '0.76rem' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', padding: '8px 10px', borderRadius: '8px', backgroundColor: 'rgba(255,255,255,0.06)' }}>
+                        <div>
+                          <div style={{ fontSize: '0.66rem', textTransform: 'uppercase', color: '#94a3b8', fontWeight: 700 }}>Focus Keyphrase</div>
+                          <div style={{ color: '#ffffff', fontWeight: 600, marginTop: '2px' }}>{aiSuggestion.seo.focusKeyphrase}</div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => onUpdate({ focusKeyphrase: aiSuggestion.seo.focusKeyphrase })}
+                          style={{ padding: '4px 8px', borderRadius: '5px', border: '1px solid rgba(52, 211, 153, 0.4)', backgroundColor: 'rgba(16, 185, 129, 0.15)', color: '#6ee7b7', fontSize: '0.7rem', fontWeight: 600, cursor: 'pointer', flexShrink: 0 }}
+                        >
+                          Use
+                        </button>
+                      </div>
+
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', padding: '8px 10px', borderRadius: '8px', backgroundColor: 'rgba(255,255,255,0.06)' }}>
+                        <div>
+                          <div style={{ fontSize: '0.66rem', textTransform: 'uppercase', color: '#94a3b8', fontWeight: 700 }}>
+                            SEO Title ({aiSuggestion.seo.seoTitle.length}/60)
+                          </div>
+                          <div style={{ color: '#ffffff', fontWeight: 600, marginTop: '2px' }}>{aiSuggestion.seo.seoTitle}</div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => onUpdate({ seoTitle: aiSuggestion.seo.seoTitle })}
+                          style={{ padding: '4px 8px', borderRadius: '5px', border: '1px solid rgba(52, 211, 153, 0.4)', backgroundColor: 'rgba(16, 185, 129, 0.15)', color: '#6ee7b7', fontSize: '0.7rem', fontWeight: 600, cursor: 'pointer', flexShrink: 0 }}
+                        >
+                          Use
+                        </button>
+                      </div>
+
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', padding: '8px 10px', borderRadius: '8px', backgroundColor: 'rgba(255,255,255,0.06)' }}>
+                        <div>
+                          <div style={{ fontSize: '0.66rem', textTransform: 'uppercase', color: '#94a3b8', fontWeight: 700 }}>
+                            Meta Description ({aiSuggestion.seo.seoDescription.length}/160)
+                          </div>
+                          <div style={{ color: '#e2e8f0', marginTop: '2px', lineHeight: 1.4 }}>{aiSuggestion.seo.seoDescription}</div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => onUpdate({ seoDescription: aiSuggestion.seo.seoDescription })}
+                          style={{ padding: '4px 8px', borderRadius: '5px', border: '1px solid rgba(52, 211, 153, 0.4)', backgroundColor: 'rgba(16, 185, 129, 0.15)', color: '#6ee7b7', fontSize: '0.7rem', fontWeight: 600, cursor: 'pointer', flexShrink: 0 }}
+                        >
+                          Use
+                        </button>
+                      </div>
+
+                      {aiSuggestion.seo.excerpt && (
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', padding: '8px 10px', borderRadius: '8px', backgroundColor: 'rgba(255,255,255,0.06)' }}>
+                          <div>
+                            <div style={{ fontSize: '0.66rem', textTransform: 'uppercase', color: '#94a3b8', fontWeight: 700 }}>
+                              Card Excerpt ({aiSuggestion.seo.excerpt.length} chars)
+                            </div>
+                            <div style={{ color: '#e2e8f0', marginTop: '2px', lineHeight: 1.4 }}>{aiSuggestion.seo.excerpt}</div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              navigator.clipboard?.writeText(aiSuggestion.seo.excerpt || '').catch(() => {});
+                              setAppliedNotice('Copied excerpt to clipboard!');
+                            }}
+                            style={{ padding: '4px 8px', borderRadius: '5px', border: '1px solid rgba(52, 211, 153, 0.4)', backgroundColor: 'rgba(16, 185, 129, 0.15)', color: '#6ee7b7', fontSize: '0.7rem', fontWeight: 600, cursor: 'pointer', flexShrink: 0 }}
+                          >
+                            Copy
+                          </button>
+                        </div>
+                      )}
+
+                      {aiSuggestion.seo.reasoning && (
+                        <div style={{ fontSize: '0.71rem', color: '#94a3b8', fontStyle: 'italic' }}>
+                          {aiSuggestion.seo.reasoning}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+
               <div>
                 <label
                   style={{

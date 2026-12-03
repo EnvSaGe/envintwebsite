@@ -37,6 +37,7 @@ import {
 } from 'lucide-react';
 import { fetchInsights, saveInsightAction, publishInsightAction, unpublishInsightAction, deleteInsightAction } from './actions';
 import { RichTextEditor } from '../../components/RichTextEditor';
+import { AiContentAssistPanel } from '../../components/AiContentAssistPanel';
 
 const STANDARD_INSIGHT_CATEGORIES = [
   'Enviki',
@@ -53,7 +54,9 @@ export default function InsightsPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [editingArticle, setEditingArticle] = useState<any | null>(null);
   const [customCategory, setCustomCategory] = useState('');
+  const [customTag, setCustomTag] = useState('');
   const [isSaving, setIsSaving] = useState(false);
+  const [aiSeoLoading, setAiSeoLoading] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
   const loadData = async () => {
@@ -104,6 +107,50 @@ export default function InsightsPage() {
       await loadData();
     } catch (err: any) {
       alert(err.message || 'Error updating article status');
+    }
+  };
+
+  const handleGenerateInsightSeo = async () => {
+    if (!editingArticle) return;
+    const plainBody = String(editingArticle.contentHtml || '')
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!editingArticle.title?.trim() && !plainBody) {
+      alert('Please enter an article title or body text first.');
+      return;
+    }
+    setAiSeoLoading(true);
+    try {
+      const res = await fetch('/api/ai/seo', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          slug: `/${editingArticle.slug || ''}`,
+          pageTitle: editingArticle.title || '',
+          currentSeoTitle: editingArticle.seoTitle || '',
+          currentSeoDescription: editingArticle.seoDescription || '',
+          contentText: `${editingArticle.excerpt || ''}\n${plainBody}`.trim(),
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json?.error || `HTTP ${res.status}`);
+      setEditingArticle((prev: any) =>
+        prev
+          ? {
+              ...prev,
+              seoTitle: json.seo.seoTitle || prev.seoTitle,
+              seoDescription: json.seo.seoDescription || prev.seoDescription,
+              excerpt: prev.excerpt?.trim()
+                ? prev.excerpt
+                : json.seo.excerpt || json.seo.seoDescription,
+            }
+          : prev
+      );
+    } catch (err: any) {
+      alert(err?.message || 'Failed to generate SEO metadata with AI.');
+    } finally {
+      setAiSeoLoading(false);
     }
   };
 
@@ -600,6 +647,150 @@ export default function InsightsPage() {
                   </div>
                 </div>
 
+                {/* Keyword & Sector Tags */}
+                <div style={{ backgroundColor: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '14px 16px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: 700, color: '#0f172a' }}>
+                        ESG &amp; Sector Tags
+                      </label>
+                      <span style={{ fontSize: '0.76rem', color: '#64748b' }}>
+                        Topic tags used for search, related articles, and taxonomy archives (e.g. BRSR Core, Scope 3, Net Zero).
+                      </span>
+                    </div>
+                    <span style={{ fontSize: '0.74rem', fontWeight: 600, color: '#1d4ed8', backgroundColor: '#eff6ff', padding: '2px 8px', borderRadius: '9999px' }}>
+                      {(editingArticle.tags || []).length} tags
+                    </span>
+                  </div>
+
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', minHeight: '30px', marginBottom: '8px' }}>
+                    {(editingArticle.tags || []).length === 0 ? (
+                      <span style={{ fontSize: '0.76rem', color: '#94a3b8', fontStyle: 'italic', alignSelf: 'center' }}>
+                        No tags yet — type a tag below or use AI Auto-Tagging.
+                      </span>
+                    ) : (
+                      (editingArticle.tags || []).map((tag: string) => (
+                        <span
+                          key={tag}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '5px',
+                            backgroundColor: '#eff6ff',
+                            border: '1px solid #bfdbfe',
+                            color: '#1e40af',
+                            padding: '3px 9px',
+                            borderRadius: '9999px',
+                            fontSize: '0.75rem',
+                            fontWeight: 600,
+                          }}
+                        >
+                          <span>{tag}</span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const next = (editingArticle.tags || []).filter((t: string) => t !== tag);
+                              setEditingArticle({ ...editingArticle, tags: next });
+                            }}
+                            style={{ background: 'none', border: 'none', color: '#60a5fa', cursor: 'pointer', padding: 0, fontSize: '13px', lineHeight: 1 }}
+                            title={`Remove ${tag}`}
+                          >
+                            ×
+                          </button>
+                        </span>
+                      ))
+                    )}
+                  </div>
+
+                  <div style={{ display: 'flex', gap: '8px' }}>
+                    <input
+                      type="text"
+                      placeholder="Add tag (e.g. BRSR Core, Decarbonization)..."
+                      value={customTag}
+                      onChange={(e) => setCustomTag(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          const trimmed = customTag.trim();
+                          if (trimmed) {
+                            const current: string[] = editingArticle.tags || [];
+                            if (!current.some((t) => t.toLowerCase() === trimmed.toLowerCase())) {
+                              setEditingArticle({ ...editingArticle, tags: [...current, trimmed] });
+                            }
+                            setCustomTag('');
+                          }
+                        }
+                      }}
+                      style={{ flex: 1, padding: '6px 12px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.82rem' }}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const trimmed = customTag.trim();
+                        if (trimmed) {
+                          const current: string[] = editingArticle.tags || [];
+                          if (!current.some((t) => t.toLowerCase() === trimmed.toLowerCase())) {
+                            setEditingArticle({ ...editingArticle, tags: [...current, trimmed] });
+                          }
+                          setCustomTag('');
+                        }
+                      }}
+                      style={{ padding: '6px 14px', backgroundColor: '#0f172a', color: '#ffffff', border: 'none', borderRadius: '6px', fontSize: '0.8rem', fontWeight: 600, cursor: 'pointer' }}
+                    >
+                      + Add Tag
+                    </button>
+                  </div>
+                </div>
+
+                {/* AI Auto-Tagging & Internal Link Suggester */}
+                <AiContentAssistPanel
+                  itemKey={String(editingArticle.id || editingArticle.slug || 'new-insight')}
+                  contentType="insight"
+                  slug={editingArticle.slug || ''}
+                  title={editingArticle.title || ''}
+                  summary={editingArticle.excerpt || ''}
+                  contentHtml={editingArticle.contentHtml || ''}
+                  currentCategories={editingArticle.categories || []}
+                  currentTags={editingArticle.tags || []}
+                  onApplyCategories={(catsToAdd) => {
+                    setEditingArticle((prev: any) => {
+                      if (!prev) return prev;
+                      const current: string[] = prev.categories || [];
+                      const lower = new Set(current.map((c) => c.toLowerCase()));
+                      const merged = [...current];
+                      for (const c of catsToAdd) {
+                        if (!lower.has(c.toLowerCase())) {
+                          lower.add(c.toLowerCase());
+                          merged.push(c);
+                        }
+                      }
+                      return { ...prev, categories: merged };
+                    });
+                  }}
+                  onApplyTags={(tagsToAdd) => {
+                    setEditingArticle((prev: any) => {
+                      if (!prev) return prev;
+                      const current: string[] = prev.tags || [];
+                      const lower = new Set(current.map((t) => t.toLowerCase()));
+                      const merged = [...current];
+                      for (const t of tagsToAdd) {
+                        if (!lower.has(t.toLowerCase())) {
+                          lower.add(t.toLowerCase());
+                          merged.push(t);
+                        }
+                      }
+                      return { ...prev, tags: merged };
+                    });
+                  }}
+                  onInsertLinkHtml={(htmlSnippet) => {
+                    setEditingArticle((prev: any) =>
+                      prev
+                        ? { ...prev, contentHtml: `${prev.contentHtml || ''}\n${htmlSnippet}` }
+                        : prev
+                    );
+                  }}
+                />
+
                 {/* Publish Status */}
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 14px', backgroundColor: '#f8fafc', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
                   <div>
@@ -642,9 +833,33 @@ export default function InsightsPage() {
 
                 {/* SEO Accordion */}
                 <div style={{ border: '1px solid #e2e8f0', borderRadius: '8px', padding: '16px', backgroundColor: '#f8fafc' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '12px', fontWeight: 700, fontSize: '0.88rem', color: '#0f172a' }}>
-                    <Sparkles size={16} color="#3079bd" />
-                    <span>SEO Meta Settings</span>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '12px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 700, fontSize: '0.88rem', color: '#0f172a' }}>
+                      <Sparkles size={16} color="#3079bd" />
+                      <span>SEO Meta Settings</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleGenerateInsightSeo}
+                      disabled={aiSeoLoading}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '5px',
+                        padding: '5px 11px',
+                        borderRadius: '6px',
+                        border: 'none',
+                        backgroundColor: '#004E35',
+                        color: '#ffffff',
+                        fontSize: '0.75rem',
+                        fontWeight: 600,
+                        cursor: aiSeoLoading ? 'wait' : 'pointer',
+                        opacity: aiSeoLoading ? 0.7 : 1,
+                      }}
+                    >
+                      <Sparkles size={12} color="#34d399" />
+                      <span>{aiSeoLoading ? 'Generating…' : 'Generate with AI'}</span>
+                    </button>
                   </div>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
                     <div>

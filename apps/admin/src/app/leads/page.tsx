@@ -7,6 +7,7 @@ import {
   toggleLeadProcessed,
   deleteLeadSubmission,
   type LeadSubmissionItem,
+  type LeadAiTriage,
 } from './actions';
 import {
   Inbox,
@@ -26,6 +27,12 @@ import {
   AlertCircle,
   Users,
   MessageSquare,
+  Sparkles,
+  Loader2,
+  Copy,
+  Check,
+  ShieldCheck,
+  Briefcase,
 } from 'lucide-react';
 
 type FilterTab = 'ALL' | 'CONTACT' | 'NEWSLETTER_ESQ' | 'EVENT_GBC' | 'PENDING';
@@ -77,6 +84,62 @@ export default function LeadsPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedLead, setSelectedLead] = useState<LeadSubmissionItem | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [triageLoading, setTriageLoading] = useState(false);
+  const [triageError, setTriageError] = useState<string | null>(null);
+  const [draftSubject, setDraftSubject] = useState('');
+  const [draftBody, setDraftBody] = useState('');
+  const [copiedDraft, setCopiedDraft] = useState(false);
+
+  useEffect(() => {
+    setTriageError(null);
+    setCopiedDraft(false);
+    if (selectedLead?.aiTriage) {
+      setDraftSubject(selectedLead.aiTriage.draftReplySubject || '');
+      setDraftBody(selectedLead.aiTriage.draftReplyBody || '');
+    } else {
+      setDraftSubject('');
+      setDraftBody('');
+    }
+  }, [selectedLead?.id, selectedLead?.aiTriage?.analyzedAt]);
+
+  const handleRunLeadTriage = async (lead: LeadSubmissionItem, forceRefresh = false) => {
+    setTriageLoading(true);
+    setTriageError(null);
+    try {
+      const res = await fetch('/api/ai/lead-triage', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ leadId: lead.id, forceRefresh }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        throw new Error(json?.error || `HTTP ${res.status}`);
+      }
+      const triage = json.triage as LeadAiTriage;
+      setLeads((prev) =>
+        prev.map((item) => (item.id === lead.id ? { ...item, aiTriage: triage } : item)),
+      );
+      setSelectedLead((prev) =>
+        prev && prev.id === lead.id ? { ...prev, aiTriage: triage } : prev,
+      );
+      setDraftSubject(triage.draftReplySubject || '');
+      setDraftBody(triage.draftReplyBody || '');
+    } catch (err: any) {
+      setTriageError(err?.message || 'Failed to analyze lead with AI.');
+    } finally {
+      setTriageLoading(false);
+    }
+  };
+
+  const getUrgencyStyle = (urgency: LeadAiTriage['urgency']) => {
+    if (urgency === 'High') {
+      return { bg: '#fef2f2', color: '#b91c1c', border: '#fecaca' };
+    }
+    if (urgency === 'Medium') {
+      return { bg: '#eff6ff', color: '#1d4ed8', border: '#bfdbfe' };
+    }
+    return { bg: '#f1f5f9', color: '#475569', border: '#cbd5e1' };
+  };
 
   const fetchLeads = useCallback(async () => {
     setLoading(true);
@@ -171,6 +234,9 @@ export default function LeadsPage() {
       'Company',
       'Location',
       'Category',
+      'AI Service Area',
+      'AI Urgency',
+      'AI Fit Score',
       'Message',
     ];
     const rows = filteredLeads.map((l) => [
@@ -183,6 +249,9 @@ export default function LeadsPage() {
       escapeCsvCell(l.company),
       escapeCsvCell(l.location),
       escapeCsvCell(l.category),
+      escapeCsvCell(l.aiTriage?.serviceArea || ''),
+      escapeCsvCell(l.aiTriage?.urgency || ''),
+      escapeCsvCell(l.aiTriage ? `${l.aiTriage.fitScore}/10` : ''),
       escapeCsvCell(l.message),
     ]);
     const csv = [headers.map(escapeCsvCell).join(','), ...rows.map((r) => r.join(','))].join('\n');
@@ -195,15 +264,21 @@ export default function LeadsPage() {
     URL.revokeObjectURL(url);
   };
 
-  const buildMailtoHref = (lead: LeadSubmissionItem) => {
-    const subject = encodeURIComponent(
-      `Re: ${lead.category ? `${lead.category} — ` : ''}Your Inquiry with Envint`,
-    );
+  const buildMailtoHref = (
+    lead: LeadSubmissionItem,
+    customSubject?: string,
+    customBody?: string,
+  ) => {
+    const rawSubject =
+      customSubject?.trim() ||
+      `Re: ${lead.category ? `${lead.category} — ` : ''}Your Inquiry with Envint`;
     const greeting = lead.fullName ? `Hi ${lead.fullName},\n\n` : 'Hello,\n\n';
-    const body = encodeURIComponent(
-      `${greeting}Thank you for reaching out to Envint.\n\nBest regards,\nEnvint Team`,
-    );
-    return `mailto:${encodeURIComponent(lead.email)}?subject=${subject}&body=${body}`;
+    const rawBody =
+      customBody?.trim() ||
+      `${greeting}Thank you for reaching out to Envint.\n\nBest regards,\nEnvint Team`;
+    // Keep mailto body safely under cross-OS URL limits (~1600 raw chars)
+    const safeBody = rawBody.length > 1600 ? `${rawBody.slice(0, 1590)}...` : rawBody;
+    return `mailto:${encodeURIComponent(lead.email)}?subject=${encodeURIComponent(rawSubject)}&body=${encodeURIComponent(safeBody)}`;
   };
 
   const tabs: Array<{ id: FilterTab; label: string; count: number }> = [
@@ -558,6 +633,39 @@ export default function LeadsPage() {
                               {lead.category}
                             </div>
                           )}
+                          {lead.aiTriage && (() => {
+                            const u = getUrgencyStyle(lead.aiTriage.urgency);
+                            return (
+                              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', marginTop: '5px' }}>
+                                <span
+                                  style={{
+                                    fontSize: '0.68rem',
+                                    fontWeight: 600,
+                                    padding: '1px 6px',
+                                    borderRadius: '4px',
+                                    backgroundColor: '#ecfdf5',
+                                    color: '#065f46',
+                                    border: '1px solid #a7f3d0',
+                                  }}
+                                >
+                                  {lead.aiTriage.serviceArea}
+                                </span>
+                                <span
+                                  style={{
+                                    fontSize: '0.68rem',
+                                    fontWeight: 700,
+                                    padding: '1px 6px',
+                                    borderRadius: '4px',
+                                    backgroundColor: u.bg,
+                                    color: u.color,
+                                    border: `1px solid ${u.border}`,
+                                  }}
+                                >
+                                  {lead.aiTriage.urgency} · {lead.aiTriage.fitScore}/10
+                                </span>
+                              </div>
+                            );
+                          })()}
                         </td>
                         <td
                           style={{
@@ -584,8 +692,36 @@ export default function LeadsPage() {
                           onClick={(e) => e.stopPropagation()}
                         >
                           <div style={{ display: 'inline-flex', gap: '6px' }}>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedLead(lead);
+                                if (!lead.aiTriage) {
+                                  void handleRunLeadTriage(lead, false);
+                                }
+                              }}
+                              title={lead.aiTriage ? 'View AI Triage & Draft Reply' : 'Run AI Triage & Draft Reply'}
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                width: '30px',
+                                height: '30px',
+                                borderRadius: '6px',
+                                border: lead.aiTriage ? '1px solid #a7f3d0' : '1px solid #cbd5e1',
+                                backgroundColor: lead.aiTriage ? '#ecfdf5' : '#ffffff',
+                                color: '#004E35',
+                                cursor: 'pointer',
+                              }}
+                            >
+                              <Sparkles size={14} />
+                            </button>
                             <a
-                              href={buildMailtoHref(lead)}
+                              href={buildMailtoHref(
+                                lead,
+                                lead.aiTriage?.draftReplySubject,
+                                lead.aiTriage?.draftReplyBody,
+                              )}
                               title="Reply via Email"
                               style={{
                                 display: 'inline-flex',
@@ -676,8 +812,8 @@ export default function LeadsPage() {
               backgroundColor: '#ffffff',
               borderRadius: '14px',
               width: '100%',
-              maxWidth: '600px',
-              maxHeight: '85vh',
+              maxWidth: '760px',
+              maxHeight: '90vh',
               overflowY: 'auto',
               boxShadow: '0 20px 50px rgba(15, 23, 42, 0.25)',
               border: '1px solid #e2e8f0',
@@ -780,6 +916,325 @@ export default function LeadsPage() {
                 </div>
               </div>
 
+              {/* AI Lead Triage & Draft Reply Panel */}
+              <div
+                style={{
+                  borderRadius: '12px',
+                  border: '1px solid #cbd5e1',
+                  backgroundColor: '#f8fafc',
+                  overflow: 'hidden',
+                }}
+              >
+                <div
+                  style={{
+                    padding: '12px 16px',
+                    background: 'linear-gradient(135deg, #0f172a 0%, #134e4a 100%)',
+                    color: '#ffffff',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '10px',
+                    flexWrap: 'wrap',
+                  }}
+                >
+                  <div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '7px', fontWeight: 700, fontSize: '0.88rem' }}>
+                      <Sparkles size={15} color="#34d399" />
+                      <span>AI Lead Triage &amp; Draft Reply</span>
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '5px', fontSize: '0.72rem', color: '#cbd5e1', marginTop: '3px' }}>
+                      <ShieldCheck size={12} color="#6ee7b7" />
+                      <span>Private Prepaid Gemini API · Email &amp; phone stripped before analysis</span>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={triageLoading}
+                    onClick={() => handleRunLeadTriage(selectedLead, Boolean(selectedLead.aiTriage))}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      padding: '7px 13px',
+                      borderRadius: '7px',
+                      border: 'none',
+                      backgroundColor: '#34d399',
+                      color: '#022c22',
+                      fontSize: '0.78rem',
+                      fontWeight: 700,
+                      cursor: triageLoading ? 'wait' : 'pointer',
+                      opacity: triageLoading ? 0.75 : 1,
+                    }}
+                  >
+                    {triageLoading ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />}
+                    <span>
+                      {triageLoading
+                        ? 'Analyzing…'
+                        : selectedLead.aiTriage
+                          ? 'Re-analyze'
+                          : 'Analyze & Draft Reply'}
+                    </span>
+                  </button>
+                </div>
+
+                {triageError && (
+                  <div
+                    style={{
+                      margin: '12px 16px',
+                      padding: '10px 12px',
+                      borderRadius: '8px',
+                      backgroundColor: '#fef2f2',
+                      border: '1px solid #fecaca',
+                      color: '#991b1b',
+                      fontSize: '0.8rem',
+                      display: 'flex',
+                      alignItems: 'flex-start',
+                      gap: '8px',
+                      lineHeight: 1.45,
+                    }}
+                  >
+                    <AlertCircle size={15} style={{ flexShrink: 0, marginTop: '2px' }} />
+                    <span>{triageError}</span>
+                  </div>
+                )}
+
+                {selectedLead.aiTriage ? (
+                  <div style={{ padding: '14px 16px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                    {/* Triage Badges */}
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
+                      <span
+                        style={{
+                          padding: '4px 10px',
+                          borderRadius: '6px',
+                          fontSize: '0.76rem',
+                          fontWeight: 700,
+                          backgroundColor: '#ecfdf5',
+                          color: '#065f46',
+                          border: '1px solid #a7f3d0',
+                        }}
+                      >
+                        {selectedLead.aiTriage.serviceArea}
+                      </span>
+                      {(() => {
+                        const u = getUrgencyStyle(selectedLead.aiTriage.urgency);
+                        return (
+                          <span
+                            style={{
+                              padding: '4px 10px',
+                              borderRadius: '6px',
+                              fontSize: '0.76rem',
+                              fontWeight: 700,
+                              backgroundColor: u.bg,
+                              color: u.color,
+                              border: `1px solid ${u.border}`,
+                            }}
+                          >
+                            Urgency: {selectedLead.aiTriage.urgency}
+                          </span>
+                        );
+                      })()}
+                      <span
+                        style={{
+                          padding: '4px 10px',
+                          borderRadius: '6px',
+                          fontSize: '0.76rem',
+                          fontWeight: 700,
+                          backgroundColor: selectedLead.aiTriage.fitScore >= 8 ? '#f0fdf4' : '#f8fafc',
+                          color: selectedLead.aiTriage.fitScore >= 8 ? '#15803d' : '#334155',
+                          border: '1px solid #cbd5e1',
+                        }}
+                      >
+                        Fit: {selectedLead.aiTriage.fitScore}/10 ({selectedLead.aiTriage.fitLabel})
+                      </span>
+                      <span style={{ fontSize: '0.7rem', color: '#64748b', marginLeft: 'auto' }}>
+                        {selectedLead.aiTriage.model} · {formatDateTime(selectedLead.aiTriage.analyzedAt)}
+                      </span>
+                    </div>
+
+                    {/* Executive Summary & Next Steps */}
+                    <div
+                      style={{
+                        backgroundColor: '#ffffff',
+                        border: '1px solid #e2e8f0',
+                        borderRadius: '8px',
+                        padding: '12px 14px',
+                        fontSize: '0.83rem',
+                        color: '#1e293b',
+                      }}
+                    >
+                      <div style={{ fontWeight: 700, fontSize: '0.74rem', textTransform: 'uppercase', color: '#64748b', marginBottom: '4px' }}>
+                        Executive Summary
+                      </div>
+                      <p style={{ margin: 0, lineHeight: 1.5 }}>{selectedLead.aiTriage.summary}</p>
+
+                      {selectedLead.aiTriage.suggestedNextSteps.length > 0 && (
+                        <div style={{ marginTop: '10px', paddingTop: '10px', borderTop: '1px solid #f1f5f9' }}>
+                          <div style={{ fontWeight: 700, fontSize: '0.74rem', textTransform: 'uppercase', color: '#64748b', marginBottom: '4px' }}>
+                            Suggested Next Steps
+                          </div>
+                          <ul style={{ margin: 0, paddingLeft: '18px', lineHeight: 1.55, color: '#334155' }}>
+                            {selectedLead.aiTriage.suggestedNextSteps.map((step, idx) => (
+                              <li key={idx}>{step}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Relevant Case Studies */}
+                    {selectedLead.aiTriage.recommendedCaseStudies.length > 0 && (
+                      <div
+                        style={{
+                          backgroundColor: '#ffffff',
+                          border: '1px solid #e2e8f0',
+                          borderRadius: '8px',
+                          padding: '12px 14px',
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 700, fontSize: '0.74rem', textTransform: 'uppercase', color: '#64748b', marginBottom: '8px' }}>
+                          <Briefcase size={13} color="#004E35" />
+                          <span>Verified Envint Case Studies to Cite</span>
+                        </div>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                          {selectedLead.aiTriage.recommendedCaseStudies.map((cs) => (
+                            <div
+                              key={cs.slug}
+                              style={{
+                                padding: '7px 10px',
+                                borderRadius: '6px',
+                                backgroundColor: '#f8fafc',
+                                border: '1px solid #e2e8f0',
+                                fontSize: '0.8rem',
+                              }}
+                            >
+                              <a
+                                href={cs.url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                style={{
+                                  color: '#004E35',
+                                  fontWeight: 700,
+                                  textDecoration: 'none',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '5px',
+                                }}
+                              >
+                                <span>{cs.title}</span>
+                                <ExternalLink size={12} />
+                              </a>
+                              <div style={{ color: '#475569', fontSize: '0.75rem', marginTop: '2px' }}>
+                                {cs.relevance}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Editable First-Response Email Draft */}
+                    <div
+                      style={{
+                        backgroundColor: '#ffffff',
+                        border: '1px solid #e2e8f0',
+                        borderRadius: '8px',
+                        padding: '12px 14px',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '8px',
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
+                        <div style={{ fontWeight: 700, fontSize: '0.74rem', textTransform: 'uppercase', color: '#64748b' }}>
+                          Tailored First-Response Draft (Editable)
+                        </div>
+                        <div style={{ display: 'flex', gap: '6px' }}>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const full = `Subject: ${draftSubject}\n\n${draftBody}`;
+                              navigator.clipboard?.writeText(full).catch(() => {});
+                              setCopiedDraft(true);
+                              setTimeout(() => setCopiedDraft(false), 1800);
+                            }}
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '4px',
+                              padding: '4px 10px',
+                              borderRadius: '6px',
+                              border: '1px solid #cbd5e1',
+                              backgroundColor: '#ffffff',
+                              color: copiedDraft ? '#15803d' : '#334155',
+                              fontSize: '0.74rem',
+                              fontWeight: 600,
+                              cursor: 'pointer',
+                            }}
+                          >
+                            {copiedDraft ? <Check size={12} /> : <Copy size={12} />}
+                            <span>{copiedDraft ? 'Copied Draft' : 'Copy Email'}</span>
+                          </button>
+                          <a
+                            href={buildMailtoHref(selectedLead, draftSubject, draftBody)}
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '4px',
+                              padding: '4px 10px',
+                              borderRadius: '6px',
+                              backgroundColor: '#004E35',
+                              color: '#ffffff',
+                              fontSize: '0.74rem',
+                              fontWeight: 600,
+                              textDecoration: 'none',
+                            }}
+                          >
+                            <Mail size={12} />
+                            <span>Open in Mail App</span>
+                          </a>
+                        </div>
+                      </div>
+
+                      <input
+                        type="text"
+                        value={draftSubject}
+                        onChange={(e) => setDraftSubject(e.target.value)}
+                        placeholder="Email subject..."
+                        style={{
+                          width: '100%',
+                          padding: '7px 10px',
+                          borderRadius: '6px',
+                          border: '1px solid #cbd5e1',
+                          fontSize: '0.82rem',
+                          fontWeight: 600,
+                          color: '#0f172a',
+                        }}
+                      />
+                      <textarea
+                        rows={7}
+                        value={draftBody}
+                        onChange={(e) => setDraftBody(e.target.value)}
+                        style={{
+                          width: '100%',
+                          padding: '9px 10px',
+                          borderRadius: '6px',
+                          border: '1px solid #cbd5e1',
+                          fontSize: '0.82rem',
+                          lineHeight: 1.55,
+                          color: '#1e293b',
+                          fontFamily: 'inherit',
+                          resize: 'vertical',
+                        }}
+                      />
+                    </div>
+                  </div>
+                ) : !triageLoading && !triageError ? (
+                  <div style={{ padding: '12px 16px', fontSize: '0.8rem', color: '#475569' }}>
+                    Click <strong>Analyze &amp; Draft Reply</strong> to classify this inquiry by Envint service area, score commercial fit &amp; urgency, surface relevant Envint case studies, and draft a tailored first-response email.
+                  </div>
+                ) : null}
+              </div>
+
               <div
                 style={{
                   display: 'flex',
@@ -814,7 +1269,11 @@ export default function LeadsPage() {
                 </button>
 
                 <a
-                  href={buildMailtoHref(selectedLead)}
+                  href={buildMailtoHref(
+                    selectedLead,
+                    draftSubject || selectedLead.aiTriage?.draftReplySubject,
+                    draftBody || selectedLead.aiTriage?.draftReplyBody,
+                  )}
                   style={{
                     display: 'inline-flex',
                     alignItems: 'center',
@@ -829,7 +1288,7 @@ export default function LeadsPage() {
                   }}
                 >
                   <Mail size={15} />
-                  <span>Reply via Email</span>
+                  <span>{selectedLead.aiTriage ? 'Reply with AI Draft' : 'Reply via Email'}</span>
                   <ExternalLink size={13} />
                 </a>
               </div>

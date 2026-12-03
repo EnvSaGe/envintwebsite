@@ -730,6 +730,7 @@ export function VisualStudioEditor({
         <SeoSettingsModal
           slug={slug}
           pageTitle={pageTitle}
+          tree={state.tree}
           seoTitle={currentSeoTitle}
           seoDescription={currentSeoDescription}
           focusKeyphrase={currentFocusKeyphrase}

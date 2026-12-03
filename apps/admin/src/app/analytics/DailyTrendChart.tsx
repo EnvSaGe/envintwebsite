@@ -12,9 +12,10 @@ interface DailyTrendItem {
 interface DailyTrendChartProps {
   data: DailyTrendItem[];
   days: number;
+  rangeLabel?: string;
 }
 
-export function DailyTrendChart({ data, days }: DailyTrendChartProps) {
+export function DailyTrendChart({ data, days, rangeLabel }: DailyTrendChartProps) {
   const [activeMetric, setActiveMetric] = useState<'visitors' | 'views' | 'both'>('both');
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
 
@@ -175,7 +176,7 @@ export function DailyTrendChart({ data, days }: DailyTrendChartProps) {
                 borderRadius: '6px',
               }}
             >
-              Last {days} Days
+              {rangeLabel || `Last ${days} Days`}
             </span>
           </div>
           <p style={{ fontSize: '0.78rem', color: '#94a3b8', margin: '4px 0 0' }}>

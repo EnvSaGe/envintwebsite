@@ -6,6 +6,28 @@ import { revalidatePath } from 'next/cache';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+export interface LeadRecommendedCaseStudy {
+  slug: string;
+  title: string;
+  url: string;
+  relevance: string;
+}
+
+export interface LeadAiTriage {
+  serviceArea: string;
+  urgency: 'High' | 'Medium' | 'Low';
+  fitScore: number;
+  fitLabel: 'Strong Fit' | 'Moderate Fit' | 'Low Fit' | 'Non-Commercial';
+  summary: string;
+  suggestedNextSteps: string[];
+  recommendedCaseStudies: LeadRecommendedCaseStudy[];
+  draftReplySubject: string;
+  draftReplyBody: string;
+  analyzedAt: string;
+  provider: 'gemini' | 'openrouter';
+  model: string;
+}
+
 export interface LeadSubmissionItem {
   id: string;
   formType: string;
@@ -19,6 +41,16 @@ export interface LeadSubmissionItem {
   ipAddress: string | null;
   isProcessed: boolean;
   createdAt: string;
+  aiTriage: LeadAiTriage | null;
+}
+
+function extractAiTriage(metadata: unknown): LeadAiTriage | null {
+  if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) return null;
+  const candidate = (metadata as Record<string, unknown>).aiTriage;
+  if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) return null;
+  const obj = candidate as Record<string, unknown>;
+  if (typeof obj.serviceArea !== 'string' || typeof obj.draftReplyBody !== 'string') return null;
+  return candidate as LeadAiTriage;
 }
 
 export async function getLeadSubmissions(): Promise<{
@@ -42,6 +74,7 @@ export async function getLeadSubmissions(): Promise<{
         message: leadSubmissions.message,
         ipAddress: leadSubmissions.ipAddress,
         isProcessed: leadSubmissions.isProcessed,
+        metadata: leadSubmissions.metadata,
         createdAt: leadSubmissions.createdAt,
       })
       .from(leadSubmissions)
@@ -52,8 +85,19 @@ export async function getLeadSubmissions(): Promise<{
       success: true,
       role,
       leads: rows.map((r) => ({
-        ...r,
+        id: r.id,
+        formType: r.formType,
+        fullName: r.fullName,
+        email: r.email,
+        phone: r.phone,
+        company: r.company,
+        location: r.location,
+        category: r.category,
+        message: r.message,
+        ipAddress: r.ipAddress,
+        isProcessed: r.isProcessed,
         createdAt: r.createdAt instanceof Date ? r.createdAt.toISOString() : String(r.createdAt),
+        aiTriage: extractAiTriage(r.metadata),
       })),
     };
   } catch (err: any) {

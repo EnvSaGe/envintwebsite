@@ -41,6 +41,7 @@ import { BuilderNode, ElementStyles, resolveCmsImage, type ContentBinding, type 
 import { Breakpoint, StudioState } from './StudioState';
 import { MediaPickerModal, PickedMedia } from '../../../../components/MediaPickerModal';
 import { RichTextEditor } from '../../../../components/RichTextEditor';
+import { AiWritingAssistant } from './AiWritingAssistant';
 import {
   BreadcrumbBar,
   ElementTitle,
@@ -562,6 +563,12 @@ function ContentPanel({
               className="w-full resize-y rounded-lg border border-slate-700/80 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-100 shadow-inner transition placeholder:text-slate-600 focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500/30"
             />
           </FieldRow>
+          <AiWritingAssistant
+            nodeId={node.id}
+            mode="heading"
+            currentContent={node.content?.text || ''}
+            onReplace={(nextText) => onUpdateContent(node.id, { text: nextText })}
+          />
           <AdvancedDisclosure label="Advanced">
             <FieldRow label="HTML tag">
               <select
@@ -619,6 +626,16 @@ function ContentPanel({
               placeholder="Write text, bold sentences, or add bullet / numbered lists…"
             />
           </FieldRow>
+          <AiWritingAssistant
+            nodeId={node.id}
+            mode="paragraph"
+            currentContent={rawHtml}
+            onReplace={(nextHtml) => onUpdateContent(node.id, { html: nextHtml, text: '' })}
+            onAppend={(extraHtml) => {
+              const combined = rawHtml.trim() ? `${rawHtml.trim()}\n${extraHtml}` : extraHtml;
+              onUpdateContent(node.id, { html: combined, text: '' });
+            }}
+          />
           <SectionHint text="Select text to apply Bold (Ctrl+B), Italic, Underline, Bullet points, or Numbered lists." />
         </>
       );

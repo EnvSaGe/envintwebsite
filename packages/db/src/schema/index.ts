@@ -6,6 +6,7 @@ import {
   boolean, 
   integer, 
   timestamp, 
+  date,
   jsonb, 
   primaryKey,
   pgEnum,
@@ -469,6 +470,23 @@ export const pageviews = pgTable('pageviews', {
   botAgent: varchar('bot_agent', { length: 100 }),
   // Page title for easier grouping
   pageTitle: varchar('page_title', { length: 255 }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+// --- Analytics: Daily Rolled-Up Historical Summaries ---
+// Raw `pageviews` older than 90 days are atomically rolled up into this table
+// and pruned so Neon stays well inside the 512 MB free tier without losing history.
+export const analyticsDailyRollups = pgTable('analytics_daily_rollups', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  date: date('date').notNull(),
+  path: varchar('path', { length: 500 }).notNull().default('/'),
+  pageTitle: varchar('page_title', { length: 255 }).notNull().default(''),
+  referrerSource: varchar('referrer_source', { length: 64 }).notNull().default('direct'),
+  country: varchar('country', { length: 8 }).notNull().default(''),
+  deviceType: varchar('device_type', { length: 20 }).notNull().default('desktop'),
+  botAgent: varchar('bot_agent', { length: 100 }).notNull().default(''),
+  views: integer('views').notNull().default(0),
+  uniqueVisitors: integer('unique_visitors').notNull().default(0),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
 

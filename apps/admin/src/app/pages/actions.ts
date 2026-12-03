@@ -25,6 +25,7 @@
 import { db, pages, pageRevisions, teamMembers, insights, insightCategories, insightTags, impactCaseStudies, eq, asc, desc, or } from '@envint/db';
 import { requireRole, getCurrentUserInfo } from '@/lib/clerk-rbac';
 import { dispatchRevalidation } from '@/lib/revalidate-dispatcher';
+import { pruneSinglePageRevisions } from '@/lib/db-maintenance';
 import {
   safeValidateBlocks,
   PageBlockTree,
@@ -182,7 +183,7 @@ export async function savePageAction(pageData: {
       },
     });
 
-  // 2. Record revision for audit history
+  // 2. Record revision for audit history & enforce per-page revision cap
   await db.insert(pageRevisions).values({
     pageSlug: pageData.slug,
     contentBlocks: pageData.contentBlocks,
@@ -193,6 +194,7 @@ export async function savePageAction(pageData: {
     note: `Saved via CMS editor — status: ${status}`,
     savedAt: new Date(),
   });
+  void pruneSinglePageRevisions(pageData.slug);
 
   // Draft saves never touch the public cache. A publish invalidates only this page.
   const revalidation = status === 'PUBLISHED'
@@ -356,6 +358,7 @@ export async function publishPageAction(slug: string) {
     note: 'Published via CMS',
     savedAt: now,
   });
+  void pruneSinglePageRevisions(slug);
 
   const revalidation = await dispatchRevalidation({
     tags: [...tags],
@@ -1236,7 +1239,7 @@ export async function publishTreeAction(pageData: {
     console.error('Failed to sync impactCaseStudy metadata on publish:', e);
   }
 
-  // 3. Snapshot into pageRevisions
+  // 3. Snapshot into pageRevisions & enforce per-page revision cap
   await db.insert(pageRevisions).values({
     pageSlug: pathSlug,
     contentBlocks: pageData.tree as any,
@@ -1248,6 +1251,7 @@ export async function publishTreeAction(pageData: {
     note: 'Published via Visual Page Builder',
     savedAt: now,
   });
+  void pruneSinglePageRevisions(pathSlug);
 
   // 4. Revalidate public web cache
   const revalidation = await dispatchRevalidation({
