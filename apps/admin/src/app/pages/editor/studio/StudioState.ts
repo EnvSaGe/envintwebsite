@@ -27,6 +27,7 @@ import {
   PageBlockTree,
   ElementType,
   cloneNodeTree,
+  canAcceptChild,
   ElementStyles,
   type ContentBinding,
   type DynamicQueryConfig,
@@ -85,12 +86,24 @@ export type StudioAction =
   | { type: 'REDO' };
 
 let lastHistoryTime = 0;
-function pushHistory(state: StudioState, debounceMs = 0): { past: PageBlockTree[]; future: PageBlockTree[] } {
+let lastHistoryKey: string | null = null;
+function pushHistory(
+  state: StudioState,
+  debounceMs = 0,
+  debounceKey: string | null = null
+): { past: PageBlockTree[]; future: PageBlockTree[] } {
   const now = Date.now();
-  if (debounceMs > 0 && now - lastHistoryTime < debounceMs && state.history.past.length > 0) {
+  if (
+    debounceMs > 0 &&
+    debounceKey !== null &&
+    debounceKey === lastHistoryKey &&
+    now - lastHistoryTime < debounceMs &&
+    state.history.past.length > 0
+  ) {
     return state.history;
   }
   lastHistoryTime = now;
+  lastHistoryKey = debounceKey;
   const clonedTree = typeof structuredClone === 'function' ? structuredClone(state.tree) : JSON.parse(JSON.stringify(state.tree));
   const newPast = [...state.history.past, clonedTree];
   if (newPast.length > 50) newPast.shift();
@@ -126,6 +139,8 @@ export function createInitialStudioState(
 export function studioReducer(state: StudioState, action: StudioAction): StudioState {
   switch (action.type) {
     case 'SET_TREE':
+      lastHistoryTime = 0;
+      lastHistoryKey = null;
       return {
         ...state,
         tree: action.tree,
@@ -168,55 +183,108 @@ export function studioReducer(state: StudioState, action: StudioAction): StudioS
           : JSON.parse(JSON.stringify(state.tree));
       const newNode = action.node;
 
-      // Determine parent and insertion index
+      // Determine parent and insertion index (always enforcing valid container nesting)
       if (newNode.type === 'section') {
-        // Section is always added to root
+        // Section is always added at root — if a nested node is selected, insert after its root section
         newNode.parentId = null;
-        if (action.relativeNodeId && action.insertPosition) {
-          const idx = newTree.rootIds.indexOf(action.relativeNodeId);
-          if (idx !== -1) {
-            const insertIdx = action.insertPosition === 'before' ? idx : idx + 1;
-            newTree.rootIds.splice(insertIdx, 0, newNode.id);
-          } else {
-            newTree.rootIds.push(newNode.id);
-          }
+        let rootAnchorId: string | null = action.relativeNodeId ?? action.targetParentId ?? null;
+        let guard = 0;
+        while (rootAnchorId && !newTree.rootIds.includes(rootAnchorId) && guard++ < 50) {
+          rootAnchorId = newTree.nodes[rootAnchorId]?.parentId ?? null;
+        }
+        if (rootAnchorId && newTree.rootIds.includes(rootAnchorId)) {
+          const idx = newTree.rootIds.indexOf(rootAnchorId);
+          const insertIdx = action.insertPosition === 'before' ? idx : idx + 1;
+          newTree.rootIds.splice(insertIdx, 0, newNode.id);
         } else {
           newTree.rootIds.push(newNode.id);
         }
       } else {
-        // Element inside container / section
-        let parentId = action.targetParentId;
-        if (!parentId && action.relativeNodeId) {
-          const relNode = newTree.nodes[action.relativeNodeId];
-          if (relNode) {
-            if (action.insertPosition === 'inside' || relNode.type === 'container' || relNode.type === 'section') {
-              parentId = relNode.id;
+        let resolvedParentId: string | null = null;
+        let anchorChildId: string | null = null;
+        const pos = action.insertPosition ?? 'after';
+
+        const explicitParent = action.targetParentId ? newTree.nodes[action.targetParentId] : undefined;
+        const relNode = action.relativeNodeId ? newTree.nodes[action.relativeNodeId] : undefined;
+
+        if (explicitParent && canAcceptChild(explicitParent.type, newNode.type)) {
+          resolvedParentId = explicitParent.id;
+          // Only anchor relative to a sibling if relativeNodeId is actually a child of explicitParent
+          if (relNode && relNode.id !== explicitParent.id && explicitParent.children.includes(relNode.id)) {
+            anchorChildId = relNode.id;
+          }
+        } else {
+          // Target was omitted, a leaf node (e.g. paragraph/heading/image), or a container that cannot hold newNode.type
+          const startNode = explicitParent ?? relNode;
+          if (startNode) {
+            // If a section/container itself is selected and has a child container that can accept newNode.type, insert inside it
+            const directChildContainer =
+              startNode.type === 'section' && pos !== 'before'
+                ? startNode.children
+                    .map((cid) => newTree.nodes[cid])
+                    .find((c) => c && canAcceptChild(c.type, newNode.type))
+                : undefined;
+
+            if (directChildContainer) {
+              resolvedParentId = directChildContainer.id;
             } else {
-              parentId = relNode.parentId;
+              // Walk up ancestors until we find a container that accepts newNode.type, inserting after the branch we came from
+              let curr: BuilderNode | undefined = startNode;
+              let guard = 0;
+              while (curr && guard++ < 50) {
+                const parent: BuilderNode | undefined = curr.parentId ? newTree.nodes[curr.parentId] : undefined;
+                if (parent && canAcceptChild(parent.type, newNode.type)) {
+                  resolvedParentId = parent.id;
+                  anchorChildId = curr.id;
+                  break;
+                }
+                curr = parent;
+              }
             }
           }
         }
 
-        // If still no parent, append to the first container of the first section
-        if (!parentId) {
-          const firstSection = newTree.nodes[newTree.rootIds[0]];
-          if (firstSection && firstSection.children.length > 0) {
-            parentId = firstSection.children[0];
-          } else if (firstSection) {
-            parentId = firstSection.id;
+        // Fallback: find the first compatible container inside the first section (or any root section)
+        if (!resolvedParentId) {
+          for (const rootId of newTree.rootIds) {
+            const rootNode = newTree.nodes[rootId];
+            if (!rootNode) continue;
+            const childMatch = rootNode.children
+              .map((cid) => newTree.nodes[cid])
+              .find((c) => c && canAcceptChild(c.type, newNode.type));
+            if (childMatch) {
+              resolvedParentId = childMatch.id;
+              break;
+            }
+            if (canAcceptChild(rootNode.type, newNode.type)) {
+              resolvedParentId = rootNode.id;
+              break;
+            }
+          }
+          // Last-resort fallback: attach to the first root section if one exists (SectionPrimitive renders children)
+          if (!resolvedParentId && newTree.rootIds[0] && newTree.nodes[newTree.rootIds[0]]) {
+            resolvedParentId = newTree.rootIds[0];
           }
         }
 
-        if (parentId && newTree.nodes[parentId]) {
-          newNode.parentId = parentId;
-          const parent = newTree.nodes[parentId];
-          if (action.relativeNodeId && action.insertPosition && action.insertPosition !== 'inside') {
-            const idx = parent.children.indexOf(action.relativeNodeId);
-            const insertIdx = action.insertPosition === 'before' ? idx : idx + 1;
-            parent.children.splice(insertIdx, 0, newNode.id);
+        if (resolvedParentId && newTree.nodes[resolvedParentId]) {
+          newNode.parentId = resolvedParentId;
+          const parent = newTree.nodes[resolvedParentId];
+          if (anchorChildId && pos !== 'inside') {
+            const idx = parent.children.indexOf(anchorChildId);
+            if (idx !== -1) {
+              const insertIdx = pos === 'before' ? idx : idx + 1;
+              parent.children.splice(insertIdx, 0, newNode.id);
+            } else {
+              parent.children.push(newNode.id);
+            }
           } else {
             parent.children.push(newNode.id);
           }
+        } else {
+          // Empty page with no sections yet: append at root so the node is never orphaned
+          newNode.parentId = null;
+          newTree.rootIds.push(newNode.id);
         }
       }
 
@@ -360,7 +428,14 @@ export function studioReducer(state: StudioState, action: StudioAction): StudioS
       const node = state.tree.nodes[action.nodeId];
       if (!node) return state;
 
-      const history = pushHistory(state, 600);
+      // Skip no-op updates so focus/blur without actual edits never marks the page dirty or pollutes Undo history
+      const existingContent = node.content || {};
+      const entries = Object.entries(action.content || {});
+      if (entries.length === 0 || entries.every(([k, v]) => existingContent[k] === v)) {
+        return state;
+      }
+
+      const history = pushHistory(state, 600, `UPDATE_CONTENT:${action.nodeId}`);
       const newTree: PageBlockTree = {
         ...state.tree,
         nodes: {
@@ -368,7 +443,7 @@ export function studioReducer(state: StudioState, action: StudioAction): StudioS
           [action.nodeId]: {
             ...node,
             content: {
-              ...node.content,
+              ...existingContent,
               ...action.content,
             },
           },
@@ -437,21 +512,29 @@ export function studioReducer(state: StudioState, action: StudioAction): StudioS
       const node = state.tree.nodes[action.nodeId];
       if (!node) return state;
 
-      const history = pushHistory(state, 600);
       const bp = action.breakpoint || state.breakpoint;
+      const history = pushHistory(state, 600, `UPDATE_STYLES:${action.nodeId}:${bp}`);
       const updatedNode = { ...node };
 
       if (bp === 'desktop') {
-        updatedNode.styles = {
-          ...node.styles,
-          ...action.styles,
-        };
+        const nextStyles: Record<string, any> = { ...(node.styles || {}) };
+        for (const [key, val] of Object.entries(action.styles)) {
+          if (val === undefined) delete nextStyles[key];
+          else nextStyles[key] = val;
+        }
+        updatedNode.styles = nextStyles;
       } else {
         const resp = { ...(node.responsiveStyles || {}) } as Record<string, any>;
-        resp[bp] = {
-          ...(resp[bp] || {}),
-          ...action.styles,
-        };
+        const nextBpStyles: Record<string, any> = { ...(resp[bp] || {}) };
+        for (const [key, val] of Object.entries(action.styles)) {
+          if (val === undefined) delete nextBpStyles[key];
+          else nextBpStyles[key] = val;
+        }
+        if (Object.keys(nextBpStyles).length === 0) {
+          delete resp[bp];
+        } else {
+          resp[bp] = nextBpStyles;
+        }
         updatedNode.responsiveStyles = resp;
       }
 
@@ -528,13 +611,24 @@ export function studioReducer(state: StudioState, action: StudioAction): StudioS
     }
 
     case 'SET_SAVE_STATUS':
-      return { ...state, saveStatus: action.status, isDirty: action.status === 'unsaved' };
+      return {
+        ...state,
+        saveStatus: action.status,
+        isDirty:
+          action.status === 'unsaved'
+            ? true
+            : action.status === 'saved' || action.status === 'published'
+              ? false
+              : state.isDirty,
+      };
 
     case 'SET_SAVE_SUCCESS':
       return { ...state, saveStatus: 'saved', isDirty: false };
 
     case 'UNDO': {
       if (state.history.past.length === 0) return state;
+      lastHistoryTime = 0;
+      lastHistoryKey = null;
       const prev = state.history.past[state.history.past.length - 1];
       const newPast = state.history.past.slice(0, -1);
       return {
@@ -551,6 +645,8 @@ export function studioReducer(state: StudioState, action: StudioAction): StudioS
 
     case 'REDO': {
       if (state.history.future.length === 0) return state;
+      lastHistoryTime = 0;
+      lastHistoryKey = null;
       const next = state.history.future[0];
       const newFuture = state.history.future.slice(1);
       return {

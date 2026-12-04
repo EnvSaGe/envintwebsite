@@ -415,9 +415,47 @@ function computeDropPosition(
   return 'inside';
 }
 
+/** True when `nodeId` is `targetId` or an ancestor of `targetId` in `tree` (O(depth) parent walk). */
+function isSelfOrDescendant(
+  tree: StudioState['tree'],
+  nodeId: string,
+  targetId: string | null
+): boolean {
+  if (!targetId) return false;
+  let curr: string | null | undefined = targetId;
+  let guard = 0;
+  while (curr && guard++ < 50) {
+    if (curr === nodeId) return true;
+    curr = tree.nodes[curr]?.parentId;
+  }
+  return false;
+}
+
+/** True when a paragraph/rich-text node contains rich HTML that plain-text inline editing would strip. */
+function hasRichFormattingHtml(html: string): boolean {
+  return /<(strong|b|em|i|u|a|ul|ol|li|h[1-6]|blockquote|span|img|table|svg|section|button|div)\b/i.test(html);
+}
+
+/** Merge desktop + responsive style layers while ignoring explicitly undefined keys (parity with apps/web CSS cascade). */
+function resolveBreakpointNode(node: BuilderNode, breakpoint: Breakpoint): BuilderNode {
+  if (breakpoint === 'desktop') return node;
+  const layers =
+    breakpoint === 'tablet'
+      ? [node.styles, node.responsiveStyles?.tablet]
+      : [node.styles, node.responsiveStyles?.tablet, node.responsiveStyles?.mobile];
+  const merged: Record<string, any> = {};
+  for (const layer of layers) {
+    if (!layer) continue;
+    for (const [k, v] of Object.entries(layer)) {
+      if (v !== undefined) merged[k] = v;
+    }
+  }
+  return { ...node, styles: merged };
+}
+
 /**
- * Memo: re-renders only when THIS node's data, selection/hover flags, or the
- * callbacks change — hovering a sibling no longer re-renders the subtree.
+ * Memo: re-renders when THIS node's data, breakpoint, drag state, or selection/hover
+ * anywhere inside THIS node's subtree changes — unrelated sections still skip re-render.
  */
 const MemoCanvasNode = React.memo(CanvasNodeRenderer, (prev, next) => {
   if (prev.nodeId !== next.nodeId) return false;
@@ -438,16 +476,27 @@ const MemoCanvasNode = React.memo(CanvasNodeRenderer, (prev, next) => {
   // Breakpoint switcher changes
   if (prev.state.breakpoint !== next.state.breakpoint) return false;
 
-  // Selection / hover state changes specifically for this node
-  const wasSel = prev.state.selectedId === prev.nodeId;
-  const isSel = next.state.selectedId === next.nodeId;
-  if (wasSel !== isSel) return false;
+  // Selection changes anywhere in this node or its descendants must propagate down
+  if (prev.state.selectedId !== next.state.selectedId) {
+    if (
+      isSelfOrDescendant(prev.state.tree, prev.nodeId, prev.state.selectedId) ||
+      isSelfOrDescendant(next.state.tree, next.nodeId, next.state.selectedId)
+    ) {
+      return false;
+    }
+  }
 
-  const wasHov = prev.state.hoveredId === prev.nodeId;
-  const isHov = next.state.hoveredId === next.nodeId;
-  if (wasHov !== isHov) return false;
+  // Hover changes anywhere in this node or its descendants must propagate down
+  if (prev.state.hoveredId !== next.state.hoveredId) {
+    if (
+      isSelfOrDescendant(prev.state.tree, prev.nodeId, prev.state.hoveredId) ||
+      isSelfOrDescendant(next.state.tree, next.nodeId, next.state.hoveredId)
+    ) {
+      return false;
+    }
+  }
 
-  // Tree is identical and this node's interaction flags did not change -> skip re-render
+  // Tree is identical and neither this node nor its subtree changed interaction state -> skip re-render
   return true;
 });
 
@@ -493,7 +542,22 @@ function CanvasNodeRenderer({
   };
 
   const startInlineEdit = () => {
-    if (INLINE_EDITABLE.has(node.type) || node.type === 'paragraph' || node.type === 'rich-text') {
+    if (INLINE_EDITABLE.has(node.type)) {
+      onSetInlineEdit(node.id);
+      return;
+    }
+    if (node.type === 'paragraph' || node.type === 'rich-text') {
+      const existingHtml = typeof node.content?.html === 'string' ? node.content.html : '';
+      // Never open plain-text inline textarea on richly formatted HTML (bold/italic/lists/links),
+      // as stripping HTML tags would wipe formatting on blur. Focus the Inspector's RichTextEditor instead.
+      if (hasRichFormattingHtml(existingHtml)) {
+        const rte = document.querySelector<HTMLElement>('[data-studio-rte="true"]');
+        if (rte) {
+          rte.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          rte.focus();
+        }
+        return;
+      }
       onSetInlineEdit(node.id);
     }
   };
@@ -553,7 +617,10 @@ function CanvasNodeRenderer({
         e.stopPropagation();
         if (!isEditing) onHoverNode(node.id);
       }}
-      onMouseLeave={() => onHoverNode(null)}
+      onMouseLeave={(e) => {
+        e.stopPropagation();
+        if (!isEditing) onHoverNode(node.parentId ?? null);
+      }}
       onDragOver={(e) => {
         if (!isVisible) return;
         e.preventDefault();
@@ -843,30 +910,32 @@ function NodeContentSwitch({
     />
   ));
 
-  switch (node.type) {
+  const styledNode = resolveBreakpointNode(node, state.breakpoint);
+
+  switch (styledNode.type) {
     case 'section':
-      return <SectionPrimitive node={node}>{renderedChildren}</SectionPrimitive>;
+      return <SectionPrimitive node={styledNode}>{renderedChildren}</SectionPrimitive>;
 
     case 'container':
     case 'columns':
-      return <ContainerPrimitive node={node}>{renderedChildren}</ContainerPrimitive>;
+      return <ContainerPrimitive node={styledNode}>{renderedChildren}</ContainerPrimitive>;
 
     case 'grid':
-      return <GridPrimitive node={node}>{renderedChildren}</GridPrimitive>;
+      return <GridPrimitive node={styledNode}>{renderedChildren}</GridPrimitive>;
 
     case 'flex':
-      return <FlexPrimitive node={node}>{renderedChildren}</FlexPrimitive>;
+      return <FlexPrimitive node={styledNode}>{renderedChildren}</FlexPrimitive>;
 
     case 'heading':
       return isEditing ? (
         <InlineTextArea
-          initial={node.content?.text || ''}
+          initial={styledNode.content?.text || ''}
           semantics="heading"
           onCommit={onCommitInlineEdit}
           onCancel={() => onSetInlineEdit(null)}
         />
       ) : (
-        <HeadingPrimitive node={node} />
+        <HeadingPrimitive node={styledNode} />
       );
 
     case 'paragraph':
@@ -874,76 +943,76 @@ function NodeContentSwitch({
       return isEditing ? (
         <InlineTextArea
           initial={stripParagraphHtml(
-            typeof node.content?.html === 'string' ? node.content.html : (node.content?.text || '')
+            typeof styledNode.content?.html === 'string' ? styledNode.content.html : (styledNode.content?.text || '')
           )}
           semantics="paragraph"
           onCommit={onCommitInlineEdit}
           onCancel={() => onSetInlineEdit(null)}
         />
       ) : (
-        <ParagraphPrimitive node={node} />
+        <ParagraphPrimitive node={styledNode} />
       );
 
     case 'button':
       return isEditing ? (
         <InlineTextArea
-          initial={node.content?.label || ''}
+          initial={styledNode.content?.label || ''}
           semantics="button"
           onCommit={onCommitInlineEdit}
           onCancel={() => onSetInlineEdit(null)}
         />
       ) : (
-        <ButtonPrimitive node={node} />
+        <ButtonPrimitive node={styledNode} />
       );
 
     case 'image':
-      return <ImagePrimitive node={node} isSelected={isSelected} />;
+      return <ImagePrimitive node={styledNode} isSelected={isSelected} />;
 
     case 'badge':
-      return <BadgePrimitive node={node} />;
+      return <BadgePrimitive node={styledNode} />;
 
     case 'counter':
-      return <CounterPrimitive node={node} />;
+      return <CounterPrimitive node={styledNode} />;
 
     case 'spacer':
-      return <SpacerPrimitive node={node} isSelected={isSelected} />;
+      return <SpacerPrimitive node={styledNode} isSelected={isSelected} />;
 
     case 'divider':
-      return <DividerPrimitive node={node} isSelected={isSelected} />;
+      return <DividerPrimitive node={styledNode} isSelected={isSelected} />;
 
     case 'accordion':
-      return <AccordionPrimitive node={node}>{renderedChildren}</AccordionPrimitive>;
+      return <AccordionPrimitive node={styledNode}>{renderedChildren}</AccordionPrimitive>;
 
     case 'accordion-item':
-      return <AccordionItemPrimitive node={node}>{renderedChildren}</AccordionItemPrimitive>;
+      return <AccordionItemPrimitive node={styledNode}>{renderedChildren}</AccordionItemPrimitive>;
 
     case 'tabs':
     case 'tab-item':
-      return <ContainerPrimitive node={node}>{renderedChildren}</ContainerPrimitive>;
+      return <ContainerPrimitive node={styledNode}>{renderedChildren}</ContainerPrimitive>;
 
     case 'team-grid':
-      return <TeamGridPrimitive node={node} members={state.teamMembers} />;
+      return <TeamGridPrimitive node={styledNode} members={state.teamMembers} />;
 
     case 'journey-carousel':
-      return <JourneyCarouselPrimitive node={node} />;
+      return <JourneyCarouselPrimitive node={styledNode} />;
 
     case 'insights-grid':
-      return <InsightsGridPrimitive node={node} records={state.dynamicModules[node.id]} />;
+      return <InsightsGridPrimitive node={styledNode} records={state.dynamicModules[styledNode.id]} />;
 
     case 'impact-grid':
-      return <ImpactGridPrimitive node={node} records={state.dynamicModules[node.id]} />;
+      return <ImpactGridPrimitive node={styledNode} records={state.dynamicModules[styledNode.id]} />;
 
     case 'service-cards':
-      return <ServiceCardsPrimitive node={node} />;
+      return <ServiceCardsPrimitive node={styledNode} />;
 
     case 'form':
-      return <FormPrimitive node={node} isSelected={isSelected} />;
+      return <FormPrimitive node={styledNode} isSelected={isSelected} />;
 
     case 'search-bar':
-      return <SearchBarPrimitive node={node} isSelected={isSelected} />;
+      return <SearchBarPrimitive node={styledNode} isSelected={isSelected} />;
 
     case 'social-share':
-      return <SocialSharePrimitive node={node} isSelected={isSelected} />;
+      return <SocialSharePrimitive node={styledNode} isSelected={isSelected} />;
 
     case 'modal-trigger':
     case 'link':
@@ -951,7 +1020,7 @@ function NodeContentSwitch({
     case 'icon':
     case 'quote':
     case 'reusable-block':
-      return <DynamicModulePlaceholder node={node} moduleLabel={node.type} />;
+      return <DynamicModulePlaceholder node={styledNode} moduleLabel={styledNode.type} />;
 
     default:
       // Unknown future types: render children transparently, never fake content.
@@ -1026,13 +1095,17 @@ function InlineTextArea({
         e.stopPropagation();
         if (e.key === 'Enter' && !e.shiftKey) {
           e.preventDefault();
-          onCommit(value);
+          if (value !== initial) onCommit(value);
+          else onCancel();
         } else if (e.key === 'Escape') {
           e.preventDefault();
           onCancel();
         }
       }}
-      onBlur={() => onCommit(value)}
+      onBlur={() => {
+        if (value !== initial) onCommit(value);
+        else onCancel();
+      }}
       rows={1}
       className={`${base} ${font} resize-none`}
       style={{ color: 'inherit' }}

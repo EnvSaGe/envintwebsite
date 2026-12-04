@@ -353,9 +353,15 @@ export function ImagePrimitive({
 
 export function CounterPrimitive({ node }: { node: BuilderNode }) {
   const content = node.content || {};
+  const hasExplicitValue = typeof content.value === 'string' && content.value.trim().length > 0;
   const target = content.target ?? 100;
   const prefix = content.prefix || '';
   const suffix = content.suffix || '';
+  const displayValue = hasExplicitValue
+    ? content.value
+    : typeof content.target === 'number'
+      ? `${prefix}${target.toLocaleString()}${suffix}`
+      : '500+';
   const label = content.label || '';
   const inlineStyles = elementStylesToCss(node.styles);
 
@@ -377,7 +383,7 @@ export function CounterPrimitive({ node }: { node: BuilderNode }) {
           lineHeight: 1.1,
         }}
       >
-        {prefix}{target.toLocaleString()}{suffix}
+        {displayValue}
       </div>
       {label && (
         <div

@@ -191,6 +191,17 @@ export function VisualStudioEditor({
   const [resizing, setResizing] = useState<'left' | 'right' | null>(null);
 
   const autoSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const inFlightSaveRef = useRef(false);
+  const dirtyRevisionRef = useRef(0);
+  const lastSeenTreeRef = useRef(state.tree);
+  if (lastSeenTreeRef.current !== state.tree) {
+    lastSeenTreeRef.current = state.tree;
+    dirtyRevisionRef.current += 1;
+  }
+  const [saveRetryTick, setSaveRetryTick] = useState(0);
+
+  const leftPanelOffsetRef = useRef(leftCollapsed ? 56 : prefs.leftWidth);
+  leftPanelOffsetRef.current = leftCollapsed ? 56 : prefs.leftWidth;
 
   /* Persist panel widths (debounced by nature of pointerup) */
   useEffect(() => {
@@ -221,72 +232,113 @@ export function VisualStudioEditor({
     setTimeout(() => setNotification(null), 3500);
   };
 
-  /* 1. Debounced Auto-Save to draft_blocks */
+  /* 1. Debounced Auto-Save to draft_blocks (race-safe: never drops edits made while a save is in flight) */
   useEffect(() => {
     if (!state.isDirty) return;
 
     if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
 
     autoSaveTimerRef.current = setTimeout(async () => {
+      if (inFlightSaveRef.current) return;
+      inFlightSaveRef.current = true;
+      const versionAtStart = dirtyRevisionRef.current;
+      const treeSnapshot = stateRef.current.tree;
+      const seoSnapshot = { ...seoRef.current };
+
       try {
         dispatch({ type: 'SET_SAVE_STATUS', status: 'saving' });
-        if (entityType === 'template') await saveTemplateDraftAction(slug, stateRef.current.tree);
+        if (entityType === 'template') await saveTemplateDraftAction(slug, treeSnapshot);
         else {
-          await saveDraftTreeAction(slug, stateRef.current.tree, {
+          await saveDraftTreeAction(slug, treeSnapshot, {
             title: pageTitle,
-            ...seoRef.current,
+            ...seoSnapshot,
           });
         }
-        dispatch({ type: 'SET_SAVE_SUCCESS' });
+        if (dirtyRevisionRef.current === versionAtStart) {
+          dispatch({ type: 'SET_SAVE_SUCCESS' });
+        } else {
+          // Newer edits arrived while this save was in flight — keep unsaved and schedule follow-up save
+          dispatch({ type: 'SET_SAVE_STATUS', status: 'unsaved' });
+          setSaveRetryTick((n) => n + 1);
+        }
       } catch (err) {
         console.error('Auto-save error:', err);
         dispatch({ type: 'SET_SAVE_STATUS', status: 'unsaved' });
+      } finally {
+        inFlightSaveRef.current = false;
       }
     }, 1500);
 
     return () => {
       if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
     };
-  }, [entityType, state.tree, state.isDirty, slug, pageTitle]);
+  }, [entityType, state.tree, state.isDirty, saveRetryTick, slug, pageTitle]);
 
   /* 2. Handlers */
   const stateRef = useRef(state);
   stateRef.current = state;
 
   const handleSaveDraft = useCallback(async () => {
+    if (autoSaveTimerRef.current) {
+      clearTimeout(autoSaveTimerRef.current);
+      autoSaveTimerRef.current = null;
+    }
     setIsSaving(true);
+    inFlightSaveRef.current = true;
+    const versionAtStart = dirtyRevisionRef.current;
+    const treeSnapshot = stateRef.current.tree;
+    const seoSnapshot = { ...seoRef.current };
     dispatch({ type: 'SET_SAVE_STATUS', status: 'saving' });
     try {
-      if (entityType === 'template') await saveTemplateDraftAction(slug, stateRef.current.tree);
+      if (entityType === 'template') await saveTemplateDraftAction(slug, treeSnapshot);
       else {
-        await saveDraftTreeAction(slug, stateRef.current.tree, {
+        await saveDraftTreeAction(slug, treeSnapshot, {
           title: pageTitle,
-          ...seoRef.current,
+          ...seoSnapshot,
         });
       }
-      dispatch({ type: 'SET_SAVE_SUCCESS' });
+      if (dirtyRevisionRef.current === versionAtStart) {
+        dispatch({ type: 'SET_SAVE_SUCCESS' });
+      } else {
+        dispatch({ type: 'SET_SAVE_STATUS', status: 'unsaved' });
+        setSaveRetryTick((n) => n + 1);
+      }
       showNotification('Draft saved successfully to database!');
     } catch (err: any) {
+      dispatch({ type: 'SET_SAVE_STATUS', status: 'unsaved' });
       showNotification(`Failed to save draft: ${err.message}`, 'error');
     } finally {
+      inFlightSaveRef.current = false;
       setIsSaving(false);
     }
   }, [entityType, slug, pageTitle]);
 
   const publishNow = useCallback(async () => {
+    if (autoSaveTimerRef.current) {
+      clearTimeout(autoSaveTimerRef.current);
+      autoSaveTimerRef.current = null;
+    }
     setIsPublishing(true);
+    const versionAtStart = dirtyRevisionRef.current;
+    const treeSnapshot = stateRef.current.tree;
+    const seoSnapshot = { ...seoRef.current };
     try {
       if (entityType === 'template') {
-        await publishTemplateAction({ slug, name: pageTitle, tree: stateRef.current.tree });
+        await publishTemplateAction({ slug, name: pageTitle, tree: treeSnapshot });
       } else {
         await publishTreeAction({
           slug,
           title: pageTitle,
-          ...seoRef.current,
-          tree: stateRef.current.tree,
+          ...seoSnapshot,
+          tree: treeSnapshot,
         });
       }
-      dispatch({ type: 'SET_SAVE_STATUS', status: 'published' });
+      if (dirtyRevisionRef.current === versionAtStart) {
+        dispatch({ type: 'SET_SAVE_STATUS', status: 'published' });
+      } else {
+        dispatch({ type: 'SET_SAVE_STATUS', status: 'unsaved' });
+        setSaveRetryTick((n) => n + 1);
+      }
       setShowImpactWarning(false);
       showNotification(`${entityType === 'template' ? 'Template' : 'Page'} published live! Public edge cache revalidated.`, 'success');
     } catch (err: any) {
@@ -388,13 +440,13 @@ export function VisualStudioEditor({
 
       // Cmd/Ctrl combos
       if (isCmdOrCtrl) {
-        if (key === 'z') {
+        if (key === 'z' && !inTextControl) {
           e.preventDefault();
           if (e.shiftKey) dispatch({ type: 'REDO' });
           else dispatch({ type: 'UNDO' });
           return;
         }
-        if (key === 'y') {
+        if (key === 'y' && !inTextControl) {
           e.preventDefault();
           dispatch({ type: 'REDO' });
           return;
@@ -477,7 +529,7 @@ export function VisualStudioEditor({
       if (resizing === 'left') {
         setPrefs((p) => ({ ...p, leftWidth: Math.min(LEFT_MAX, Math.max(LEFT_MIN, e.clientX)) }));
       } else {
-        const w = window.innerWidth - e.clientX;
+        const w = e.clientX - leftPanelOffsetRef.current;
         setPrefs((p) => ({ ...p, rightWidth: Math.min(RIGHT_MAX, Math.max(RIGHT_MIN, w)) }));
       }
     };
@@ -579,8 +631,9 @@ export function VisualStudioEditor({
                   dispatch({ type: 'MOVE_NODE', nodeId, targetParentId, targetIndex })
                 }
                 onToggleVisibility={(id) => {
-                  const curr = state.tree.nodes[id]?.visibility?.desktop !== false;
-                  dispatch({ type: 'UPDATE_VISIBILITY', nodeId: id, visibility: { desktop: !curr } });
+                  const bpKey = state.breakpoint;
+                  const curr = state.tree.nodes[id]?.visibility?.[bpKey] !== false;
+                  dispatch({ type: 'UPDATE_VISIBILITY', nodeId: id, visibility: { [bpKey]: !curr } });
                 }}
                 onRenameNode={(id, name) => dispatch({ type: 'RENAME_NODE', nodeId: id, name })}
                 onSetLeftTab={(tab) => dispatch({ type: 'SET_LEFT_TAB', tab })}
@@ -639,7 +692,7 @@ export function VisualStudioEditor({
                     setResizing('right');
                   }}
                   onDoubleClick={() => setPrefs((p) => ({ ...p, rightWidth: RIGHT_DEFAULT }))}
-                  className="absolute -left-1 top-0 z-10 h-full w-2 cursor-col-resize transition-colors hover:bg-emerald-500/30"
+                  className="absolute -right-1 top-0 z-10 h-full w-2 cursor-col-resize transition-colors hover:bg-emerald-500/30"
                   title="Drag to resize · double-click to reset"
                 />
               )}
@@ -744,6 +797,7 @@ export function VisualStudioEditor({
             if (fields.canonicalUrl !== undefined) setCurrentCanonicalUrl(fields.canonicalUrl);
             if (fields.ogImageUrl !== undefined) setCurrentOgImageUrl(fields.ogImageUrl);
             if (fields.noIndex !== undefined) setCurrentNoIndex(fields.noIndex);
+            dirtyRevisionRef.current += 1;
             dispatch({ type: 'SET_SAVE_STATUS', status: 'unsaved' });
           }}
           onClose={() => setIsSeoOpen(false)}

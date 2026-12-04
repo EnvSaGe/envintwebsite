@@ -18,8 +18,18 @@ import {
   ShieldCheck,
   PanelLeftClose,
   PanelLeftOpen,
+  Sparkles,
 } from 'lucide-react';
 import { UserButton } from '@clerk/nextjs';
+import { WhatsNewModal } from './WhatsNewModal';
+import {
+  WHATS_NEW_CHANGE_EVENT,
+  WHATS_NEW_OPEN_EVENT,
+  getSeenWhatsNewIds,
+  getUnseenCount,
+  hasUnseenForNav,
+  markWhatsNewRouteSeen,
+} from '@/lib/whats-new';
 
 const STORAGE_KEY = 'envint_admin_sidebar_collapsed';
 
@@ -39,6 +49,9 @@ const navItems = [
 
 export function Sidebar({ currentPath }: { currentPath?: string }) {
   const [collapsed, setCollapsed] = useState(false);
+  const [mounted, setMounted] = useState(false);
+  const [seenIds, setSeenIds] = useState<Set<string>>(new Set());
+  const [whatsNewOpen, setWhatsNewOpen] = useState(false);
 
   useEffect(() => {
     try {
@@ -47,7 +60,26 @@ export function Sidebar({ currentPath }: { currentPath?: string }) {
     } catch {
       /* ignore storage errors */
     }
+    setMounted(true);
   }, []);
+
+  useEffect(() => {
+    markWhatsNewRouteSeen(currentPath);
+    const sync = () => setSeenIds(getSeenWhatsNewIds());
+    const openModal = () => setWhatsNewOpen(true);
+    sync();
+
+    window.addEventListener(WHATS_NEW_CHANGE_EVENT, sync);
+    window.addEventListener(WHATS_NEW_OPEN_EVENT, openModal);
+    window.addEventListener('storage', sync);
+    return () => {
+      window.removeEventListener(WHATS_NEW_CHANGE_EVENT, sync);
+      window.removeEventListener(WHATS_NEW_OPEN_EVENT, openModal);
+      window.removeEventListener('storage', sync);
+    };
+  }, [currentPath]);
+
+  const unseenCount = mounted ? getUnseenCount(seenIds) : 0;
 
   const toggleCollapsed = () => {
     setCollapsed((prev) => {
@@ -62,6 +94,7 @@ export function Sidebar({ currentPath }: { currentPath?: string }) {
   };
 
   return (
+    <>
     <aside
       style={{
         width: collapsed ? '74px' : '256px',
@@ -208,13 +241,15 @@ export function Sidebar({ currentPath }: { currentPath?: string }) {
         {navItems.map((item) => {
           const Icon = item.icon;
           const isActive = currentPath === item.href;
+          const showNewBadge = mounted && !isActive && hasUnseenForNav(item.href, seenIds);
           return (
             <Link
               key={item.href}
               href={item.href}
-              title={item.label}
+              title={showNewBadge ? `${item.label} (New features added)` : item.label}
               className={`admin-nav-link${isActive ? ' is-active' : ''}`}
               style={{
+                position: 'relative',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: collapsed ? 'center' : 'flex-start',
@@ -235,14 +270,108 @@ export function Sidebar({ currentPath }: { currentPath?: string }) {
               }}
             >
               <Icon size={18} color={isActive ? '#45b653' : '#94a3b8'} style={{ flexShrink: 0 }} />
-              {!collapsed && <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{item.label}</span>}
+              {!collapsed && (
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', flex: 1 }}>
+                  {item.label}
+                </span>
+              )}
+              {showNewBadge && !collapsed && (
+                <span
+                  style={{
+                    fontSize: '0.62rem',
+                    fontWeight: 800,
+                    letterSpacing: '0.04em',
+                    color: '#4ade80',
+                    backgroundColor: 'rgba(69, 182, 83, 0.18)',
+                    border: '1px solid rgba(69, 182, 83, 0.38)',
+                    padding: '1px 6px',
+                    borderRadius: '999px',
+                    lineHeight: 1.4,
+                    flexShrink: 0,
+                  }}
+                >
+                  NEW
+                </span>
+              )}
+              {showNewBadge && collapsed && (
+                <span
+                  aria-label="New feature available"
+                  style={{
+                    position: 'absolute',
+                    top: '7px',
+                    right: '14px',
+                    width: '7px',
+                    height: '7px',
+                    borderRadius: '999px',
+                    backgroundColor: '#45b653',
+                    boxShadow: '0 0 0 2px #0f172a',
+                  }}
+                />
+              )}
             </Link>
           );
         })}
       </nav>
 
-      {/* Live Site Quick Link */}
-      <div style={{ padding: collapsed ? '10px' : '12px 14px', borderTop: '1px solid #1e293b' }}>
+      {/* What's New & Live Site Quick Links */}
+      <div style={{ padding: collapsed ? '10px' : '12px 14px', borderTop: '1px solid #1e293b', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+        <button
+          type="button"
+          onClick={() => setWhatsNewOpen(true)}
+          title={unseenCount > 0 ? `What's New (${unseenCount} new upgrades)` : "What's New in Envint CMS"}
+          className="admin-sidebar-toggle"
+          style={{
+            position: 'relative',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: collapsed ? 'center' : 'space-between',
+            padding: collapsed ? '9px 0' : '8px 12px',
+            borderRadius: '7px',
+            backgroundColor: unseenCount > 0 ? 'rgba(69, 182, 83, 0.14)' : '#1e293b',
+            color: unseenCount > 0 ? '#dcfce7' : '#cbd5e1',
+            fontSize: '0.8rem',
+            fontWeight: 600,
+            border: unseenCount > 0 ? '1px solid rgba(69, 182, 83, 0.4)' : '1px solid rgba(148, 163, 184, 0.2)',
+            cursor: 'pointer',
+            whiteSpace: 'nowrap',
+            width: '100%',
+          }}
+        >
+          <span style={{ display: 'flex', alignItems: 'center', gap: '7px' }}>
+            <Sparkles size={14} color={unseenCount > 0 ? '#4ade80' : '#94a3b8'} style={{ flexShrink: 0 }} />
+            {!collapsed && <span>What&apos;s New</span>}
+          </span>
+          {!collapsed && unseenCount > 0 && (
+            <span
+              style={{
+                fontSize: '0.68rem',
+                fontWeight: 800,
+                backgroundColor: '#45b653',
+                color: '#052e16',
+                padding: '1px 7px',
+                borderRadius: '999px',
+                lineHeight: 1.35,
+              }}
+            >
+              {unseenCount}
+            </span>
+          )}
+          {collapsed && unseenCount > 0 && (
+            <span
+              style={{
+                position: 'absolute',
+                top: '5px',
+                right: '10px',
+                width: '7px',
+                height: '7px',
+                borderRadius: '999px',
+                backgroundColor: '#45b653',
+                boxShadow: '0 0 0 2px #0f172a',
+              }}
+            />
+          )}
+        </button>
+
         <a
           href="https://envintglobal.com"
           target="_blank"
@@ -292,5 +421,7 @@ export function Sidebar({ currentPath }: { currentPath?: string }) {
         )}
       </div>
     </aside>
+    <WhatsNewModal open={whatsNewOpen} seenIds={seenIds} onClose={() => setWhatsNewOpen(false)} />
+    </>
   );
 }

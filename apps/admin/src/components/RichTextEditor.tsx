@@ -126,6 +126,34 @@ function sanitizePastedHtml(rawHtml: string): string {
     return Number.isFinite(num) && num >= 600;
   };
 
+  const isUnderlineDecoration = (el: HTMLElement) => {
+    const td = (el.style?.textDecoration || el.style?.textDecorationLine || '').toLowerCase();
+    return /\bunderline\b/.test(td);
+  };
+
+  const wrapSemanticFormatting = (
+    nodes: ChildNode[],
+    opts: { bold: boolean; italic: boolean; underline: boolean }
+  ): HTMLElement => {
+    let inner: ChildNode[] = nodes;
+    if (opts.underline) {
+      const u = document.createElement('u');
+      u.append(...inner);
+      inner = [u];
+    }
+    if (opts.italic) {
+      const em = document.createElement('em');
+      em.append(...inner);
+      inner = [em];
+    }
+    if (opts.bold) {
+      const strong = document.createElement('strong');
+      strong.append(...inner);
+      inner = [strong];
+    }
+    return inner[0] as HTMLElement;
+  };
+
   const walk = (el: Element) => {
     for (const child of Array.from(el.children)) {
       const tag = child.tagName.toLowerCase();
@@ -151,22 +179,20 @@ function sanitizePastedHtml(rawHtml: string): string {
         }
       }
 
-      // Preserve genuine Google Docs / Word bold & italic on <span> before stripping style attributes
+      // Preserve genuine Google Docs / Word / browser bold, italic & underline on <span> before stripping style attributes
       if (child instanceof HTMLElement && tag === 'span') {
         const inlineWeight = child.style?.fontWeight || '';
         const inlineStyle = (child.style?.fontStyle || '').trim().toLowerCase();
         const needsBold = isBoldWeight(inlineWeight);
         const needsItalic = inlineStyle === 'italic' || inlineStyle === 'oblique';
-        if (needsBold || needsItalic) {
+        const needsUnderline = isUnderlineDecoration(child);
+        if (needsBold || needsItalic || needsUnderline) {
           walk(child);
-          let wrapper: HTMLElement = document.createElement(needsBold ? 'strong' : 'em');
-          if (needsBold && needsItalic) {
-            const innerEm = document.createElement('em');
-            innerEm.append(...Array.from(child.childNodes));
-            wrapper.appendChild(innerEm);
-          } else {
-            wrapper.append(...Array.from(child.childNodes));
-          }
+          const wrapper = wrapSemanticFormatting(Array.from(child.childNodes), {
+            bold: needsBold,
+            italic: needsItalic,
+            underline: needsUnderline,
+          });
           child.replaceWith(wrapper);
           continue;
         }
@@ -212,6 +238,15 @@ function sanitizePastedHtml(rawHtml: string): string {
   };
   walk(host);
 
+  // Convert bare <div> wrappers (without nested block elements) to semantic <p>
+  host.querySelectorAll('div').forEach((div) => {
+    if (div.attributes.length === 0 && !div.querySelector('p, ul, ol, h1, h2, h3, h4, h5, h6, blockquote, div, table')) {
+      const p = document.createElement('p');
+      p.append(...Array.from(div.childNodes));
+      div.replaceWith(p);
+    }
+  });
+
   // Flatten plain attributeless <span> wrappers left behind by Google Docs / Sheets
   host.querySelectorAll('span').forEach((span) => {
     if (span.attributes.length === 0) {
@@ -219,10 +254,162 @@ function sanitizePastedHtml(rawHtml: string): string {
     }
   });
 
-  // Remove empty inline/heading wrappers (`<b></b>`, `<strong></strong>`, `<h3></h3>`)
+  // Remove empty inline/heading wrappers (`<b></b>`, `<strong></strong>`, `<h3></h3>`),
+  // preserving whitespace-only text so adjacent words never glue together
   host.querySelectorAll('b, strong, i, em, u, h1, h2, h3, h4, h5, h6').forEach((node) => {
     if (!node.textContent?.trim() && !node.querySelector('img, br')) {
-      node.remove();
+      if (node.textContent && node.textContent.length > 0) {
+        node.replaceWith(document.createTextNode(node.textContent));
+      } else {
+        node.remove();
+      }
+    }
+  });
+
+  return host.innerHTML;
+}
+
+/**
+ * Lightweight sanitizer for live WYSIWYG edits (`onInput` / `onBlur` / toolbar actions).
+ * Unlike `sanitizePastedHtml`, this preserves intentional inline formatting (bold, italic,
+ * underline, safe inline styles/classes edited in HTML mode) while blocking XSS, cleaning
+ * Chrome contentEditable `<div>` line wrappers into `<p>`, and unwrapping fake Google Docs `<b>`.
+ */
+function cleanEditorHtml(rawHtml: string): string {
+  const host = document.createElement('div');
+  host.innerHTML = rawHtml;
+
+  // Remove dangerous elements
+  host.querySelectorAll('script, style, meta, link, iframe, object, embed, o\\:p, xml').forEach((el) => el.remove());
+
+  const isHeadingTag = (t: string) => /^h[1-6]$/.test(t);
+  const isNormalWeight = (w: string) => {
+    const clean = w.trim().toLowerCase();
+    if (!clean) return false;
+    if (clean === 'normal' || clean === 'lighter') return true;
+    const num = parseInt(clean, 10);
+    return Number.isFinite(num) && num <= 450;
+  };
+  const isBoldWeight = (w: string) => {
+    const clean = w.trim().toLowerCase();
+    if (!clean) return false;
+    if (clean === 'bold' || clean === 'bolder') return true;
+    const num = parseInt(clean, 10);
+    return Number.isFinite(num) && num >= 600;
+  };
+  const isUnderlineDecoration = (el: HTMLElement) => {
+    const td = (el.style?.textDecoration || el.style?.textDecorationLine || '').toLowerCase();
+    return /\bunderline\b/.test(td);
+  };
+
+  const walk = (el: Element) => {
+    for (const child of Array.from(el.children)) {
+      const tag = child.tagName.toLowerCase();
+
+      // Strip event handler attributes (on*) and javascript: URLs
+      for (const attr of Array.from(child.attributes)) {
+        if (/^on/i.test(attr.name)) {
+          child.removeAttribute(attr.name);
+        } else if ((attr.name === 'href' || attr.name === 'src') && /^\s*javascript:/i.test(attr.value)) {
+          child.removeAttribute(attr.name);
+        }
+      }
+      if (tag === 'a' && child.getAttribute('target') === '_blank') {
+        child.setAttribute('rel', 'noopener noreferrer');
+      }
+
+      // Unwrap Google Docs fake bold wrappers if any remain
+      if (child instanceof HTMLElement && (tag === 'b' || tag === 'strong')) {
+        const inlineWeight = child.style?.fontWeight || '';
+        const idVal = child.getAttribute('id') || '';
+        if (idVal.startsWith('docs-internal-guid-') || isNormalWeight(inlineWeight)) {
+          const nodes = Array.from(child.childNodes);
+          child.replaceWith(...nodes);
+          walk(el);
+          return;
+        }
+      }
+
+      // Convert Chrome contentEditable formatting <span>s (bold / italic / underline) into semantic tags
+      // while preserving any additional custom styles (color, font-size, etc.) on the span.
+      if (child instanceof HTMLElement && tag === 'span') {
+        const inlineWeight = child.style?.fontWeight || '';
+        const inlineStyle = (child.style?.fontStyle || '').trim().toLowerCase();
+        const needsBold = isBoldWeight(inlineWeight);
+        const needsItalic = inlineStyle === 'italic' || inlineStyle === 'oblique';
+        const needsUnderline = isUnderlineDecoration(child);
+
+        if (needsBold || needsItalic || needsUnderline) {
+          walk(child);
+          if (needsBold) child.style.removeProperty('font-weight');
+          if (needsItalic) child.style.removeProperty('font-style');
+          if (needsUnderline) {
+            child.style.removeProperty('text-decoration');
+            child.style.removeProperty('text-decoration-line');
+          }
+          if (!child.getAttribute('style')?.trim()) child.removeAttribute('style');
+
+          const hasRemainingAttrs = child.attributes.length > 0;
+          let wrapped: ChildNode[] = hasRemainingAttrs
+            ? [child.cloneNode(true) as ChildNode]
+            : Array.from(child.childNodes);
+          if (needsUnderline) {
+            const u = document.createElement('u');
+            u.append(...wrapped);
+            wrapped = [u];
+          }
+          if (needsItalic) {
+            const em = document.createElement('em');
+            em.append(...wrapped);
+            wrapped = [em];
+          }
+          if (needsBold) {
+            const strong = document.createElement('strong');
+            strong.append(...wrapped);
+            wrapped = [strong];
+          }
+          child.replaceWith(...wrapped);
+          continue;
+        }
+      }
+
+      // Unwrap invalid heading wrapping block elements (`<h3><p>...</p></h3>`)
+      if (isHeadingTag(tag) && child.querySelector('p, ul, ol, blockquote, div')) {
+        const nodes = Array.from(child.childNodes);
+        child.replaceWith(...nodes);
+        walk(el);
+        return;
+      }
+
+      walk(child);
+    }
+  };
+  walk(host);
+
+  // Convert bare attributeless <div> wrappers generated by contentEditable Enter into semantic <p>
+  host.querySelectorAll('div').forEach((div) => {
+    if (div.attributes.length === 0 && !div.querySelector('p, ul, ol, h1, h2, h3, h4, h5, h6, blockquote, div, table')) {
+      const p = document.createElement('p');
+      p.append(...Array.from(div.childNodes));
+      div.replaceWith(p);
+    }
+  });
+
+  // Flatten empty attributeless <span> wrappers
+  host.querySelectorAll('span').forEach((span) => {
+    if (span.attributes.length === 0) {
+      span.replaceWith(...Array.from(span.childNodes));
+    }
+  });
+
+  // Remove empty inline/heading wrappers while preserving whitespace-only text between words
+  host.querySelectorAll('b, strong, i, em, u, h1, h2, h3, h4, h5, h6').forEach((node) => {
+    if (!node.textContent?.trim() && !node.querySelector('img, br')) {
+      if (node.textContent && node.textContent.length > 0) {
+        node.replaceWith(document.createTextNode(node.textContent));
+      } else {
+        node.remove();
+      }
     }
   });
 
@@ -277,15 +464,26 @@ export function RichTextEditor({
 
   const emit = React.useCallback(
     (html: string) => {
-      const clean = sanitizePastedHtml(html);
+      const clean = cleanEditorHtml(html);
+      // Skip emitting when nothing actually changed (prevents onBlur from marking pages dirty or firing no-op updates)
+      if (clean === lastEmitted.current) return;
       lastEmitted.current = clean;
       onChange(clean);
     },
     [onChange]
   );
 
+  const ensureParagraphSeparator = React.useCallback(() => {
+    try {
+      document.execCommand('defaultParagraphSeparator', false, 'p');
+    } catch {
+      /* ignore unsupported browsers */
+    }
+  }, []);
+
   const exec = (cmd: string, arg?: string) => {
     editorRef.current?.focus();
+    ensureParagraphSeparator();
     document.execCommand(cmd, false, arg);
     if (editorRef.current) emit(editorRef.current.innerHTML);
     setSelectionTick((t) => t + 1);
@@ -298,8 +496,35 @@ export function RichTextEditor({
     }
     switch (action.custom) {
       case 'link': {
-        const url = window.prompt('Link URL (https://… or mailto:)');
-        if (url) exec('createLink', url);
+        // Save the live DOM selection BEFORE window.prompt() blurs the editor and collapses the range
+        const sel = window.getSelection();
+        let savedRange: Range | null = null;
+        if (sel && sel.rangeCount > 0 && editorRef.current?.contains(sel.anchorNode)) {
+          savedRange = sel.getRangeAt(0).cloneRange();
+        }
+
+        const rawUrl = window.prompt('Link URL (https://…, /path, or mailto:)');
+        const trimmedUrl = rawUrl?.trim() || '';
+        if (!trimmedUrl || /^\s*javascript:/i.test(trimmedUrl)) break;
+
+        editorRef.current?.focus();
+        ensureParagraphSeparator();
+
+        if (savedRange && sel) {
+          sel.removeAllRanges();
+          sel.addRange(savedRange);
+        }
+
+        if (!savedRange || savedRange.collapsed) {
+          // No text selected — insert a clickable link using the URL as its text
+          const safeHref = escapeHtmlText(trimmedUrl).replace(/"/g, '&quot;');
+          const safeLabel = escapeHtmlText(trimmedUrl);
+          document.execCommand('insertHTML', false, `<a href="${safeHref}">${safeLabel}</a>`);
+          if (editorRef.current) emit(editorRef.current.innerHTML);
+          setSelectionTick((t) => t + 1);
+        } else {
+          exec('createLink', trimmedUrl);
+        }
         break;
       }
       case 'cleanup':
@@ -489,10 +714,12 @@ export function RichTextEditor({
           ref={editorRef}
           contentEditable
           suppressContentEditableWarning
+          data-studio-rte="true"
           role="textbox"
           aria-multiline="true"
           aria-label="Rich text editor"
           data-placeholder={placeholder}
+          onFocus={ensureParagraphSeparator}
           onInput={() => {
             if (editorRef.current) emit(editorRef.current.innerHTML);
           }}

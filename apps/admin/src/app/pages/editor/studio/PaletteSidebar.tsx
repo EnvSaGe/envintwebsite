@@ -510,7 +510,7 @@ function NavigatorNodeItem({
   const isSelected = state.selectedId === nodeId;
   const isCollapsed = Boolean(collapsedNodes[nodeId]);
   const hasChildren = node.children && node.children.length > 0;
-  const isVisible = node.visibility?.desktop !== false;
+  const isVisible = node.visibility?.[state.breakpoint] !== false;
   const isEditing = editingNodeId === nodeId;
 
   const parentId = node.parentId;
@@ -626,7 +626,7 @@ function NavigatorNodeItem({
               onToggleVisibility(nodeId);
             }}
             className="rounded p-0.5 text-slate-500 transition hover:bg-slate-700/60 hover:text-white"
-            title={isVisible ? 'Hide on Desktop' : 'Show on Desktop'}
+            title={`${isVisible ? 'Hide' : 'Show'} on ${state.breakpoint.charAt(0).toUpperCase()}${state.breakpoint.slice(1)}`}
           >
             {isVisible ? <Eye size={10} /> : <EyeOff size={10} className="text-amber-400" />}
           </button>

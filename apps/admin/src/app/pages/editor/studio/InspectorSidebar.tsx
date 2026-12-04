@@ -160,17 +160,31 @@ export function InspectorSidebar({
     );
   }
 
-  const currentStyles: ElementStyles =
-    state.breakpoint === 'desktop'
-      ? selectedNode.styles || {}
-      : { ...(selectedNode.styles || {}), ...(selectedNode.responsiveStyles?.[state.breakpoint] || {}) };
+  const activeOverrides: Record<string, unknown> = {};
+  if (state.breakpoint !== 'desktop') {
+    const raw = (selectedNode.responsiveStyles?.[state.breakpoint] || {}) as Record<string, unknown>;
+    for (const [k, v] of Object.entries(raw)) {
+      if (v !== undefined) activeOverrides[k] = v;
+    }
+  }
 
-  const activeOverrides =
+  const styleLayers =
     state.breakpoint === 'desktop'
-      ? ({} as Record<string, unknown>)
-      : ((selectedNode.responsiveStyles?.[state.breakpoint] || {}) as Record<string, unknown>);
+      ? [selectedNode.styles]
+      : state.breakpoint === 'tablet'
+        ? [selectedNode.styles, selectedNode.responsiveStyles?.tablet]
+        : [selectedNode.styles, selectedNode.responsiveStyles?.tablet, selectedNode.responsiveStyles?.mobile];
+  const mergedStyles: Record<string, any> = {};
+  for (const layer of styleLayers) {
+    if (!layer) continue;
+    for (const [k, v] of Object.entries(layer)) {
+      if (v !== undefined) mergedStyles[k] = v;
+    }
+  }
+  const currentStyles: ElementStyles = mergedStyles as ElementStyles;
 
-  const hasOverride = (key: string) => Object.prototype.hasOwnProperty.call(activeOverrides, key);
+  const hasOverride = (key: string) =>
+    Object.prototype.hasOwnProperty.call(activeOverrides, key) && activeOverrides[key] !== undefined;
 
   // Breadcrumb from root to selected node
   const breadcrumbs: Array<{ id: string; name: string; type: string }> = [];
@@ -595,7 +609,9 @@ function ContentPanel({
         typeof node.content?.html === 'string'
           ? node.content.html
           : (node.content?.text ? `<p>${escapeHtml(node.content.text)}</p>` : '');
-      const hasCustomLayoutMarkup = /<(div|svg|section|button|iframe|table|form|input)\b/i.test(rawHtml);
+      const hasCustomLayoutMarkup =
+        /<(svg|section|button|iframe|table|form|input)\b/i.test(rawHtml) ||
+        /<div\s+[^>]*(?:style|class)\s*=/i.test(rawHtml);
 
       if (hasCustomLayoutMarkup) {
         return (
@@ -1464,7 +1480,8 @@ function LayoutPanel({
               value={
                 styles.alignSelf === 'center' || (styles.marginLeft === 'auto' && styles.marginRight === 'auto')
                   ? 'center'
-                  : styles.alignSelf === 'flex-end' || styles.marginRight === '0px' || styles.marginRight === '0'
+                  : styles.alignSelf === 'flex-end' ||
+                      (styles.marginLeft === 'auto' && (styles.marginRight === '0px' || styles.marginRight === '0'))
                     ? 'right'
                     : 'left'
               }

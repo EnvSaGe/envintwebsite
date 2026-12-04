@@ -1,5 +1,6 @@
 import Image from 'next/image';
 import { Sidebar } from '../components/Sidebar';
+import { WhatsNewBanner } from '../components/WhatsNewBanner';
 import Link from 'next/link';
 import { db, pages, insights, impactCaseStudies, teamMembers } from '@envint/db';
 import { FileText, BookOpen, Briefcase, Users, PlusCircle, ArrowUpRight } from 'lucide-react';
@@ -115,6 +116,9 @@ export default async function AdminDashboardPage() {
             Could not reach the database — showing default site metrics. Check the DATABASE_URL configuration.
           </div>
         )}
+
+        {/* Release Highlights Discovery Banner (auto-hides once explored or dismissed) */}
+        <WhatsNewBanner />
 
         {/* Stats Grid */}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '20px', marginBottom: '40px' }}>
