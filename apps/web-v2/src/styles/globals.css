@@ -1,0 +1,669 @@
+@import './tokens.css';
+
+@font-face {
+  font-family: 'Neue Montreal';
+  src: url('/fonts/NeueMontreal-Light.otf') format('opentype');
+  font-weight: 300;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Neue Montreal';
+  src: url('/fonts/NeueMontreal-Regular.otf') format('opentype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Neue Montreal';
+  src: url('/fonts/NeueMontreal-Medium.otf') format('opentype');
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Neue Montreal';
+  src: url('/fonts/NeueMontreal-Bold.otf') format('opentype');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+*, *::before, *::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html {
+  font-size: 16px;
+  scroll-behavior: smooth;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  overflow-x: clip;
+}
+
+body {
+  font-family: var(--font-primary);
+  background-color: var(--color-bg-white);
+  color: var(--color-text-main);
+  line-height: 1.6;
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  overflow-x: clip;
+  width: 100%;
+}
+
+main {
+  flex: 1;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+  transition: var(--transition-smooth);
+}
+
+img {
+  max-width: 100%;
+  height: auto;
+  display: block;
+}
+
+button, input, select, textarea {
+  font-family: inherit;
+}
+
+button, a {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+:where(a, button, input, select, textarea):focus-visible {
+  outline: 3px solid #f5a623;
+  outline-offset: 3px;
+}
+
+.container {
+  width: 100%;
+  max-width: var(--max-width);
+  margin-left: auto;
+  margin-right: auto;
+  padding-left: 24px;
+  padding-right: 24px;
+}
+
+@media (max-width: 640px) {
+  .container {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+}
+
+@media (max-width: 360px) {
+  .container {
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+}
+
+.section-padding {
+  padding-top: 80px;
+  padding-bottom: 80px;
+}
+
+@media (max-width: 768px) {
+  .section-padding {
+    padding-top: 50px;
+    padding-bottom: 50px;
+  }
+}
+
+/* Hero content aligned to the live site's 1280px content edge */
+.hero-stretch {
+  padding-left: 0 !important;
+  padding-right: 0 !important;
+}
+@media (max-width: 1320px) {
+  .hero-stretch {
+    padding-left: 24px !important;
+    padding-right: 24px !important;
+  }
+}
+
+/* Common Responsive Grid Utilities */
+.responsive-3col-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 30px;
+}
+@media (max-width: 1024px) {
+  .responsive-3col-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 24px;
+  }
+}
+@media (max-width: 640px) {
+  .responsive-3col-cards {
+    grid-template-columns: 1fr;
+    gap: 20px;
+  }
+}
+
+/* Typography Utilities */
+h1, h2, h3, h4, h5, h6 {
+  color: var(--color-brand-green-dark);
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+}
+
+.title-display {
+  font-size: clamp(2.5rem, 5.5vw, 4.25rem);
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -0.03em;
+}
+
+.title-section {
+  font-size: clamp(2rem, 3.5vw, 2.75rem);
+  font-weight: 700;
+  margin-bottom: 20px;
+}
+
+.subtitle-body {
+  font-size: clamp(1.1rem, 1.8vw, 1.35rem);
+  color: var(--color-text-body);
+  line-height: 1.6;
+}
+
+/* Button & Link Styles */
+.btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background-color: var(--color-brand-blue);
+  color: #ffffff;
+  padding: 12px 28px;
+  border-radius: var(--radius-pill);
+  font-weight: 600;
+  font-size: 0.95rem;
+  transition: var(--transition-smooth);
+  border: none;
+  cursor: pointer;
+}
+
+.btn-primary:hover {
+  background-color: var(--color-brand-blue-hover);
+  transform: translateY(-2px);
+  box-shadow: 0 4px 12px rgba(47, 122, 190, 0.3);
+}
+
+.btn-green {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background-color: var(--color-brand-green);
+  color: #ffffff;
+  padding: 12px 28px;
+  border-radius: var(--radius-pill);
+  font-weight: 600;
+  font-size: 0.95rem;
+  transition: var(--transition-smooth);
+  border: none;
+  cursor: pointer;
+}
+
+.btn-green:hover {
+  background-color: var(--color-brand-green-dark);
+  transform: translateY(-2px);
+}
+
+.link-underline {
+  font-weight: 600;
+  color: var(--color-brand-green-dark);
+  text-decoration: underline;
+  text-underline-offset: 6px;
+  text-decoration-thickness: 2px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: var(--transition-smooth);
+}
+
+.link-underline:hover {
+  color: var(--color-brand-blue);
+  text-decoration-color: var(--color-brand-blue);
+}
+
+/* Subtle Cards & Shadows */
+.card-floating {
+  background-color: #ffffff;
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-card);
+  transition: var(--transition-smooth);
+}
+
+.card-floating:hover {
+  transform: translateY(-4px);
+  box-shadow: var(--shadow-card-hover);
+}
+
+/* Header navigation — live site: horizontal menu on desktop, hamburger ≤1024px */
+.desktop-nav {
+  display: flex;
+}
+
+.mobile-nav-toggle {
+  display: none;
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (max-width: 1024px) {
+  .desktop-nav {
+    display: none;
+  }
+  .mobile-nav-toggle {
+    display: flex;
+  }
+  .header-connect-btn {
+    display: none !important;
+  }
+}
+
+/* Full-screen Hero that scales down gracefully on tablet and mobile (mirroring live site) */
+.page-hero {
+  position: relative;
+  height: 100vh;
+  min-height: 560px;
+  max-height: 900px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  padding-bottom: clamp(32px, 5vh, 64px);
+  color: #ffffff;
+  overflow: hidden;
+}
+
+@media (max-width: 1024px) {
+  .page-hero {
+    height: 70vh !important;
+    min-height: 480px !important;
+    max-height: 600px !important;
+    padding-bottom: 32px !important;
+  }
+}
+
+@media (max-width: 768px) {
+  .page-hero {
+    height: 60vh !important;
+    min-height: 440px !important;
+    max-height: 500px !important;
+    padding-bottom: 24px !important;
+  }
+}
+
+@media (max-width: 480px) {
+  .page-hero {
+    height: 52vh !important;
+    min-height: 370px !important;
+    max-height: 430px !important;
+    padding-bottom: 20px !important;
+  }
+}
+
+@media (max-width: 439px) {
+  .envint-header {
+    height: 60px !important;
+  }
+  .envint-header img {
+    width: 80px !important;
+    height: auto !important;
+  }
+}
+
+/* About split layout (title column + intro column), matching live */
+.about-split {
+  display: grid;
+  grid-template-columns: minmax(0, 391px) minmax(0, 1fr);
+  gap: 20px;
+  align-items: center;
+}
+
+.about-split .about-title {
+  position: sticky;
+  top: 110px;
+}
+
+@media (max-width: 900px) {
+  .about-split {
+    grid-template-columns: 1fr;
+    gap: 28px;
+  }
+  .about-split .about-title {
+    position: static;
+  }
+}
+
+/* 2x2 Services Grid for Homepage matching live site */
+.services-grid-2x2 {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 36px;
+  align-items: stretch;
+}
+
+@media (max-width: 900px) {
+  .services-grid-2x2 {
+    grid-template-columns: 1fr;
+    gap: 24px;
+  }
+}
+
+.servicebox-card {
+  background-color: #ffffff;
+  border-radius: 16px;
+  padding: 44px 40px 36px 40px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  position: relative;
+  overflow: hidden;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.16);
+  text-decoration: none;
+  min-height: 210px;
+  transition: transform 0.25s ease, box-shadow 0.25s ease;
+}
+
+.servicebox-card:hover {
+  transform: scale(1.025);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.22);
+}
+
+/* ───────────────────────────────────────────────────────────────────────────
+   Rich-text content styling for migrated CMS articles & case studies.
+   The global `* { margin: 0; padding: 0 }` reset strips the browser's
+   default paragraph/list spacing and list numbering, so long-form content
+   rendered without these rules lost its numbers, bullets and rhythm vs
+   the original envintglobal.com site.
+   ─────────────────────────────────────────────────────────────────────── */
+.article-content p {
+  margin: 0 0 1.35em 0;
+}
+
+.article-content h2,
+.article-content h3,
+.article-content h4 {
+  margin: 2em 0 0.6em 0;
+}
+
+.article-content ol,
+.article-content ul {
+  margin: 0 0 1.35em 0;
+  padding-left: 2.5em;
+  list-style: revert;
+}
+
+.article-content li {
+  margin: 0 0 0.6em 0;
+}
+
+.article-content li > ol,
+.article-content li > ul {
+  margin: 0.6em 0 0 0;
+}
+
+.article-content img {
+  margin: 2em auto;
+  border-radius: 12px;
+}
+
+.article-content a {
+  color: var(--color-brand-green-dark);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* Lists and inline formatting inside builder-rendered rich text & paragraph nodes
+   so bold text, bullet points, and numbered lists match the Visual Studio canvas. */
+.builder-rich-text ol,
+.builder-rich-text ul,
+.builder-paragraph ol,
+.builder-paragraph ul {
+  margin: 0 0 1.35em 0;
+  padding-left: 2em;
+  list-style: revert;
+}
+
+.builder-rich-text ul,
+.builder-paragraph ul {
+  list-style-type: disc;
+}
+
+.builder-rich-text ol,
+.builder-paragraph ol {
+  list-style-type: decimal;
+}
+
+.builder-rich-text p {
+  margin: 0 0 1.35em 0;
+}
+
+.builder-paragraph p:not(:last-child) {
+  margin: 0 0 0.85em 0;
+}
+
+.builder-rich-text h2,
+.builder-rich-text h3,
+.builder-rich-text h4,
+.builder-paragraph h2,
+.builder-paragraph h3,
+.builder-paragraph h4 {
+  color: var(--color-brand-green-dark);
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+  margin: 1.25em 0 0.45em 0;
+}
+
+.builder-rich-text h2,
+.builder-paragraph h2 {
+  font-size: 1.45em;
+}
+
+.builder-rich-text h3,
+.builder-paragraph h3 {
+  font-size: 1.15em;
+}
+
+.builder-rich-text strong,
+.builder-rich-text b,
+.builder-paragraph strong,
+.builder-paragraph b {
+  font-weight: 700;
+}
+
+.builder-rich-text li,
+.builder-paragraph li {
+  margin: 0 0 0.6em 0;
+}
+
+.builder-rich-text li > ol,
+.builder-rich-text li > ul,
+.builder-paragraph li > ol,
+.builder-paragraph li > ul {
+  margin: 0.6em 0 0 0;
+}
+
+.builder-rich-text blockquote,
+.builder-paragraph blockquote {
+  margin: 1.5em 0;
+  padding-left: 1.25em;
+  border-left: 4px solid var(--color-brand-blue);
+}
+
+.builder-rich-text figure,
+.builder-rich-text img,
+.builder-paragraph figure,
+.builder-paragraph img {
+  max-width: 100%;
+  height: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Servicebox interactive clickable cards ("We help you with ...") */
+.servicebox01 {
+  display: flex !important;
+  flex-direction: column !important;
+  justify-content: center !important;
+  text-decoration: none !important;
+  color: inherit !important;
+  cursor: pointer !important;
+  transition: transform 0.3s cubic-bezier(0.25, 0.8, 0.25, 1), box-shadow 0.3s cubic-bezier(0.25, 0.8, 0.25, 1) !important;
+}
+
+.servicebox01:hover {
+  transform: scale(1.05);
+  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.22) !important;
+}
+
+.builder-clickable-card {
+  transition: transform 0.25s ease, box-shadow 0.25s ease;
+}
+
+.builder-clickable-card:hover {
+  opacity: 0.96;
+}
+
+@media (max-width: 768px) {
+  .servicebox01:hover {
+    transform: none;
+  }
+}
+
+/* Enviki Subhub Cards & Vantage Banner Interactions */
+.enviki-subhub-card {
+  transition: transform 0.25s ease, box-shadow 0.25s ease !important;
+}
+.enviki-subhub-card:hover {
+  transform: translateY(-5px) !important;
+  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.2) !important;
+}
+.vantage-card-btn {
+  transition: all 0.25s ease !important;
+}
+.vantage-card-btn:hover {
+  background-color: #f0fdf4 !important;
+  color: #003322 !important;
+  transform: translateY(-2px);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3) !important;
+}
+
+/* Hide Netlify HUD / Drawer / Powered by Netlify badge */
+netlify-drawer,
+[data-netlify-drawer],
+#netlify-drawer,
+iframe#netlify-drawer,
+[data-nf-variant] {
+  display: none !important;
+  visibility: hidden !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
+/* ==========================================================================
+   Responsive Search Bar (Builder element)
+   ========================================================================== */
+.envint-search-bar-wrapper {
+  max-width: 100% !important;
+  box-sizing: border-box !important;
+}
+
+.envint-search-bar-form {
+  max-width: 100% !important;
+  box-sizing: border-box !important;
+}
+
+.envint-search-bar-form input {
+  min-width: 0 !important;
+}
+
+@media (max-width: 767px) {
+  .envint-search-bar-wrapper,
+  [data-builder-id*="search-bar"],
+  [data-builder-type="search-bar"] {
+    width: 100% !important;
+    max-width: 100% !important;
+    align-self: stretch !important;
+    margin-left: 0 !important;
+    margin-right: 0 !important;
+  }
+
+  .envint-search-bar-form {
+    width: 100% !important;
+    max-width: 100% !important;
+    padding: 5px 6px 5px 14px !important;
+  }
+
+  .envint-search-bar-btn {
+    padding: 8px 16px !important;
+    font-size: 13px !important;
+    flex-shrink: 0 !important;
+  }
+}
+
+@media (max-width: 420px) {
+  .envint-search-bar-form {
+    padding: 4px 5px 4px 10px !important;
+  }
+
+  .envint-search-bar-btn {
+    padding: 7px 12px !important;
+    font-size: 12px !important;
+    letter-spacing: -0.01em;
+  }
+}
+
+/* About Page mobile layout stabilization */
+@media (max-width: 768px) {
+  [data-builder-id="grid_about_purpose"],
+  [data-builder-id="grid_about_founders"] {
+    grid-template-columns: 1fr !important;
+    gap: 28px !important;
+  }
+
+  [data-builder-id="sec_about_purpose"],
+  [data-builder-id="sec_about_founders"],
+  [data-builder-id="sec_about_journey"],
+  [data-builder-id="sec_about_team"] {
+    padding-left: 20px !important;
+    padding-right: 20px !important;
+    max-width: 100vw !important;
+    overflow-x: hidden !important;
+  }
+}
+
+

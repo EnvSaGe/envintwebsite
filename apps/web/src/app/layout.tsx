@@ -4,6 +4,7 @@ import { Header } from '@/components/layout/Header';
 import { Footer } from '@/components/layout/Footer';
 import { JsonLd, organizationSchema, webSiteSchema } from '@/components/seo/JsonLd';
 import { getNavigationItems } from '@/lib/data/navigation';
+import { getSeoOrganizationConfig } from '@/lib/data/site-settings';
 import { buildHeaderNavigation } from '@/lib/data/layout-content';
 import { AnalyticsBeacon } from '@/components/AnalyticsBeacon';
 import { GoogleAnalytics } from '@/components/GoogleAnalytics';
@@ -84,7 +85,10 @@ export default async function RootLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const primaryNavigation = await getNavigationItems('primary');
+  const [primaryNavigation, orgSchemaConfig] = await Promise.all([
+    getNavigationItems('primary'),
+    getSeoOrganizationConfig(),
+  ]);
   const editableHeaderNavigation = primaryNavigation.some((item) => item.children.length > 0)
     ? buildHeaderNavigation(primaryNavigation)
     : [];
@@ -105,7 +109,7 @@ export default async function RootLayout({
         </head>
       )}
       <body>
-        <JsonLd data={[organizationSchema(), webSiteSchema()]} />
+        <JsonLd data={[organizationSchema(orgSchemaConfig), webSiteSchema()]} />
         <AnalyticsBeacon />
         {GA_MEASUREMENT_ID && <GoogleAnalytics measurementId={GA_MEASUREMENT_ID} />}
         <Header navigation={editableHeaderNavigation} />

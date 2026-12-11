@@ -1,4 +1,9 @@
 import React from 'react';
+import {
+  DEFAULT_ORGANIZATION_SCHEMA_CONFIG,
+  type OrganizationSchemaConfig,
+  type SchemaOverrides,
+} from '@envint/shared';
 
 interface JsonLdProps {
   data: Record<string, unknown> | Record<string, unknown>[];
@@ -25,33 +30,37 @@ export function JsonLd({ data }: JsonLdProps) {
 
 export const SITE_URL = 'https://envintglobal.com';
 
-export function organizationSchema() {
+export function organizationSchema(overrides?: Partial<OrganizationSchemaConfig>) {
+  const cfg: OrganizationSchemaConfig = {
+    ...DEFAULT_ORGANIZATION_SCHEMA_CONFIG,
+    ...(overrides || {}),
+  };
+
   return {
     '@context': 'https://schema.org',
     '@type': 'Organization',
     '@id': `${SITE_URL}/#organization`,
-    name: 'Envint',
-    legalName: 'Envint Services LLP',
+    name: cfg.name,
+    legalName: cfg.legalName,
     url: SITE_URL,
     logo: {
       '@type': 'ImageObject',
-      url: `${SITE_URL}/images/envint-logo.webp`,
+      url: cfg.logoUrl,
       width: 1200,
       height: 800,
     },
-    description:
-      'Envint is a sustainability and ESG solutions firm. We help clients integrate sustainability, channelize responsible investment and enable climate action.',
-    email: 'connect@envintglobal.com',
-    sameAs: [
-      'https://www.linkedin.com/company/envintglobal/',
-      'https://twitter.com/EnvintGlobal',
-    ],
+    description: cfg.description,
+    email: cfg.email,
+    sameAs: cfg.sameAs,
+    ...(cfg.officeLocations && cfg.officeLocations.length > 0
+      ? { areaServed: cfg.officeLocations }
+      : {}),
     contactPoint: {
       '@type': 'ContactPoint',
-      contactType: 'sales',
-      email: 'connect@envintglobal.com',
-      url: `${SITE_URL}/connect/`,
-      availableLanguage: ['English'],
+      contactType: cfg.contactType || 'sales',
+      email: cfg.email,
+      url: cfg.contactUrl || `${SITE_URL}/connect/`,
+      availableLanguage: cfg.availableLanguages?.length ? cfg.availableLanguages : ['English'],
     },
   };
 }
@@ -91,25 +100,48 @@ export function articleSchema(data: {
   datePublished?: string;
   dateModified?: string;
   authorName?: string;
+  authorUrl?: string;
+  authorSameAs?: string;
+  authorJobTitle?: string;
+  about?: string[];
+  mentions?: string[];
 }) {
+  const authorObj =
+    data.authorName && data.authorName.trim().toLowerCase() !== 'envint'
+      ? {
+          '@type': 'Person',
+          name: data.authorName.trim(),
+          ...(data.authorJobTitle ? { jobTitle: data.authorJobTitle } : {}),
+          ...(data.authorUrl ? { url: data.authorUrl } : {}),
+          ...(data.authorSameAs ? { sameAs: data.authorSameAs } : {}),
+          worksFor: { '@id': `${SITE_URL}/#organization` },
+        }
+      : { '@id': `${SITE_URL}/#organization` };
+
   return {
     '@context': 'https://schema.org',
     '@type': 'Article',
     headline: data.headline,
     description: data.description,
-    image: data.image,
+    ...(data.image ? { image: data.image } : {}),
     url: `${SITE_URL}${data.url}`,
-    datePublished: data.datePublished,
-    dateModified: data.dateModified || data.datePublished,
+    ...(data.datePublished ? { datePublished: data.datePublished } : {}),
+    ...(data.dateModified || data.datePublished
+      ? { dateModified: data.dateModified || data.datePublished }
+      : {}),
     inLanguage: 'en',
-    author: data.authorName
-      ? { '@type': 'Person', name: data.authorName }
-      : { '@id': `${SITE_URL}/#organization` },
+    author: authorObj,
     publisher: { '@id': `${SITE_URL}/#organization` },
     mainEntityOfPage: {
       '@type': 'WebPage',
       '@id': `${SITE_URL}${data.url}`,
     },
+    ...(data.about && data.about.length > 0
+      ? { about: data.about.map((topic) => ({ '@type': 'Thing', name: topic })) }
+      : {}),
+    ...(data.mentions && data.mentions.length > 0
+      ? { mentions: data.mentions.map((topic) => ({ '@type': 'Thing', name: topic })) }
+      : {}),
   };
 }
 
@@ -129,7 +161,7 @@ export function personProfileSchema(data: {
       name: data.name,
       jobTitle: data.jobTitle,
       description: data.description,
-      image: data.image,
+      ...(data.image ? { image: data.image } : {}),
       url: `${SITE_URL}${data.url}`,
       ...(data.sameAs ? { sameAs: data.sameAs } : {}),
       worksFor: { '@id': `${SITE_URL}/#organization` },
@@ -171,6 +203,50 @@ export function faqSchema(items: { question: string; answer: string }[]) {
       },
     })),
   };
+}
+
+export function howToSchema(data: {
+  name: string;
+  description?: string;
+  steps: Array<{ name: string; text: string }>;
+}) {
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'HowTo',
+    name: data.name,
+    ...(data.description ? { description: data.description } : {}),
+    step: data.steps.map((step, index) => ({
+      '@type': 'HowToStep',
+      position: index + 1,
+      name: step.name,
+      text: step.text,
+    })),
+  };
+}
+
+export function applySchemaOverridesToEntity(
+  baseBlock: Record<string, unknown>,
+  overrides?: SchemaOverrides | null,
+): Record<string, unknown> {
+  if (!overrides || typeof overrides !== 'object') return baseBlock;
+  const next: Record<string, unknown> = { ...baseBlock };
+  if (typeof overrides.schemaType === 'string' && overrides.schemaType.trim()) {
+    next['@type'] = overrides.schemaType.trim();
+  }
+  if (Array.isArray(overrides.about) && overrides.about.length > 0) {
+    next.about = overrides.about
+      .filter((x) => typeof x === 'string' && x.trim())
+      .map((name) => ({ '@type': 'Thing', name: name.trim() }));
+  }
+  if (Array.isArray(overrides.mentions) && overrides.mentions.length > 0) {
+    next.mentions = overrides.mentions
+      .filter((x) => typeof x === 'string' && x.trim())
+      .map((name) => ({ '@type': 'Thing', name: name.trim() }));
+  }
+  if (Array.isArray(overrides.sameAs) && overrides.sameAs.length > 0) {
+    next.sameAs = overrides.sameAs.filter((x) => typeof x === 'string' && /^https?:\/\//i.test(x.trim()));
+  }
+  return next;
 }
 
 export function aboutPageSchema() {

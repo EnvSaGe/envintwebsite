@@ -7,3 +7,4 @@ export * from './legacy-converter';
 export * from './page-trees';
 export * from './page-templates';
 export * from './studio-dynamic-preview';
+export * from './seo-config';

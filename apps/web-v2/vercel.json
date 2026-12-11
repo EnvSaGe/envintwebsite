@@ -1,0 +1,44 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "nextjs",
+  "trailingSlash": true,
+  "installCommand": "pnpm install",
+  "buildCommand": "pnpm --filter @envint/web-v2 build",
+  "redirects": [
+    { "source": "/member/", "destination": "/about/", "permanent": true },
+    { "source": "/careers/", "destination": "/careers-at-envint/", "permanent": true },
+    { "source": "/understanding-emissions/", "destination": "/ghg-emissions-explained-a-clear-guide/", "permanent": true },
+    { "source": "/a-practical-guide-to-carbon-accounting/", "destination": "/carbon-accounting-a-practical-guide/", "permanent": true },
+    { "source": "/eu-taxonomy-framework-a-clear-guide/", "destination": "/the-eu-taxonomy-demystified/", "permanent": true },
+    { "source": "/brsr-compliance-for-the-top-1000-listed-entities-and-their-value-chain-partners/", "destination": "/brsr-compliance-for-the-top-1000-listed-entities/", "permanent": true },
+    { "source": "/esg-compliance-in-india/", "destination": "/esg-compliance-in-india-key-guidelines/", "permanent": true },
+    { "source": "/esg-reporting-in-india/", "destination": "/esg-reporting-in-india-past-and-present/", "permanent": true },
+    { "source": "/choosing-the-right-esg-consulting-firm-in-india-a-strategic-guide/", "destination": "/choosing-the-right-esg-consulting-firm/", "permanent": true },
+    { "source": "/minimizing-impact-utilizing-lca-pcf-and-epd-for-product-sustainability/", "destination": "/lca-pcf-and-epd-for-product-sustainability/", "permanent": true },
+    { "source": "/v3/corporate-sustainability/", "destination": "/sustainability-integration/", "permanent": true },
+    { "source": "/v3/responsible-investment/", "destination": "/responsible-investment/", "permanent": true },
+    { "source": "/v3/climate-action/", "destination": "/climate-action/", "permanent": true }
+  ],
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        { "key": "X-Content-Type-Options", "value": "nosniff" },
+        { "key": "X-Frame-Options", "value": "SAMEORIGIN" },
+        { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" },
+        { "key": "Strict-Transport-Security", "value": "max-age=63072000; includeSubDomains; preload" },
+        { "key": "Permissions-Policy", "value": "camera=(), microphone=(), geolocation=(), payment=(), usb=()" },
+        {
+          "key": "Content-Security-Policy",
+          "value": "default-src 'self'; script-src 'self' 'unsafe-inline' https://www.googletagmanager.com https://www.google-analytics.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.amazonaws.com https://envintglobal.com https://www.google-analytics.com https://*.google-analytics.com https://www.googletagmanager.com; font-src 'self' data:; connect-src 'self' https://*.amazonaws.com https://www.google-analytics.com https://*.google-analytics.com https://analytics.google.com https://*.googletagmanager.com https://stats.g.doubleclick.net; frame-src 'self' https://envintsq.com https://*.envintsq.com; frame-ancestors 'self'; base-uri 'self'; form-action 'self'; object-src 'none'; upgrade-insecure-requests"
+        }
+      ]
+    },
+    {
+      "source": "/images/(.*)",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=86400, stale-while-revalidate=604800" }
+      ]
+    }
+  ]
+}

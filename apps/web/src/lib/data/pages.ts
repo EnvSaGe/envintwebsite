@@ -9,6 +9,12 @@ export interface CmsPage {
   title: string;
   seoTitle?: string | null;
   seoDescription?: string | null;
+  canonicalUrl?: string | null;
+  ogImageUrl?: string | null;
+  noIndex?: boolean;
+  aeoSummary?: string | null;
+  aeoFaqs?: Array<{ question: string; answer: string }> | null;
+  schemaOverrides?: Record<string, unknown> | null;
   layoutTemplate?: string | null;
   status?: string;
   contentBlocks: any[];
@@ -44,6 +50,12 @@ function mapPageRecord(record: typeof pages.$inferSelect, includeDraft: boolean)
     title: record.title,
     seoTitle: record.seoTitle,
     seoDescription: record.seoDescription,
+    canonicalUrl: record.canonicalUrl,
+    ogImageUrl: record.ogImageUrl,
+    noIndex: Boolean(record.noIndex),
+    aeoSummary: record.aeoSummary ?? null,
+    aeoFaqs: Array.isArray(record.aeoFaqs) ? record.aeoFaqs : [],
+    schemaOverrides: (record.schemaOverrides as Record<string, unknown> | null) ?? null,
     layoutTemplate: record.layoutTemplate,
     status: record.status,
     contentBlocks: (record.contentBlocks as any[]) ?? [],

@@ -11,9 +11,11 @@ build/
 *.tsbuildinfo
 .freebuff/
 
-# Netlify Project & Deployment Artifacts
+# Netlify & Vercel Project Artifacts
 .netlify/
 **/.netlify/
+.vercel/
+**/.vercel/
 *.backup/
 *.backup*
 *.bak*

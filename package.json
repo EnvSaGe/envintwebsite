@@ -6,6 +6,8 @@
   "scripts": {
     "build": "pnpm --recursive build",
     "dev:web": "pnpm --filter @envint/web dev",
+    "dev:web-v2": "pnpm --filter @envint/web-v2 dev",
+    "build:web-v2": "pnpm --filter @envint/web-v2 build",
     "dev:admin": "pnpm --filter @envint/admin dev",
     "check:all": "pnpm --recursive typecheck && pnpm --recursive lint",
     "lint": "pnpm --recursive lint",

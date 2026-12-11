@@ -39,6 +39,9 @@ export const pages = pgTable('pages', {
   canonicalUrl: varchar('canonical_url', { length: 500 }),
   ogImageUrl: varchar('og_image_url', { length: 500 }),
   noIndex: boolean('no_index').notNull().default(false),
+  aeoSummary: text('aeo_summary'),
+  aeoFaqs: jsonb('aeo_faqs').$type<Array<{ question: string; answer: string }>>().default([]),
+  schemaOverrides: jsonb('schema_overrides').$type<Record<string, unknown> | null>(),
   
   /** When set and status=DRAFT, cron publishes at this time */
   scheduledAt: timestamp('scheduled_at', { withTimezone: true }),
@@ -269,6 +272,9 @@ export const insights = pgTable('insights', {
   canonicalUrl: varchar('canonical_url', { length: 500 }),
   ogImageUrl: varchar('og_image_url', { length: 500 }),
   noIndex: boolean('no_index').notNull().default(false),
+  aeoSummary: text('aeo_summary'),
+  aeoFaqs: jsonb('aeo_faqs').$type<Array<{ question: string; answer: string }>>().default([]),
+  schemaOverrides: jsonb('schema_overrides').$type<Record<string, unknown> | null>(),
   
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
@@ -320,6 +326,9 @@ export const impactCaseStudies = pgTable('impact_case_studies', {
   canonicalUrl: varchar('canonical_url', { length: 500 }),
   ogImageUrl: varchar('og_image_url', { length: 500 }),
   noIndex: boolean('no_index').notNull().default(false),
+  aeoSummary: text('aeo_summary'),
+  aeoFaqs: jsonb('aeo_faqs').$type<Array<{ question: string; answer: string }>>().default([]),
+  schemaOverrides: jsonb('schema_overrides').$type<Record<string, unknown> | null>(),
   
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
@@ -487,6 +496,60 @@ export const analyticsDailyRollups = pgTable('analytics_daily_rollups', {
   botAgent: varchar('bot_agent', { length: 100 }).notNull().default(''),
   views: integer('views').notNull().default(0),
   uniqueVisitors: integer('unique_visitors').notNull().default(0),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+// --- 13. SEO Command Center: DB-Backed Redirects ---
+export const redirects = pgTable('redirects', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  sourcePath: varchar('source_path', { length: 500 }).notNull().unique(),
+  destinationPath: varchar('destination_path', { length: 1000 }).notNull().default(''),
+  statusCode: integer('status_code').notNull().default(301),
+  isActive: boolean('is_active').notNull().default(true),
+  hitCount: integer('hit_count').notNull().default(0),
+  lastHitAt: timestamp('last_hit_at', { withTimezone: true }),
+  note: varchar('note', { length: 500 }),
+  createdByClerkId: varchar('created_by_clerk_id', { length: 255 }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+// --- 14. SEO Command Center: Live 404 Hit Logs ---
+export const notFoundLogs = pgTable('not_found_logs', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  path: varchar('path', { length: 500 }).notNull().unique(),
+  sampleReferrer: text('sample_referrer'),
+  sampleUserAgent: varchar('sample_user_agent', { length: 300 }),
+  isBot: boolean('is_bot').notNull().default(false),
+  hitCount: integer('hit_count').notNull().default(1),
+  status: varchar('status', { length: 20 }).notNull().default('OPEN'),
+  resolvedRedirectId: uuid('resolved_redirect_id').references(() => redirects.id, { onDelete: 'set null' }),
+  firstSeenAt: timestamp('first_seen_at', { withTimezone: true }).notNull().defaultNow(),
+  lastSeenAt: timestamp('last_seen_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const notFoundLogsRelations = relations(notFoundLogs, ({ one }) => ({
+  resolvedRedirect: one(redirects, {
+    fields: [notFoundLogs.resolvedRedirectId],
+    references: [redirects.id],
+  }),
+}));
+
+// --- 15. SEO Command Center: Persisted Audit Runs & Score History ---
+export const auditRuns = pgTable('audit_runs', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  triggerType: varchar('trigger_type', { length: 30 }).notNull().default('manual'),
+  triggeredByClerkId: varchar('triggered_by_clerk_id', { length: 255 }),
+  status: varchar('status', { length: 20 }).notNull().default('COMPLETED'),
+  overallScore: integer('overall_score').notNull(),
+  seoScore: integer('seo_score').notNull(),
+  linksScore: integer('links_score').notNull(),
+  aeoScore: integer('aeo_score').notNull(),
+  geoScore: integer('geo_score').notNull(),
+  technicalScore: integer('technical_score').notNull(),
+  summaryJson: jsonb('summary_json').notNull(),
+  reportJson: jsonb('report_json').notNull(),
+  durationMs: integer('duration_ms'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
 

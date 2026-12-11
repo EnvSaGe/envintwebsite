@@ -32,6 +32,7 @@ import {
   Sparkles
 } from 'lucide-react';
 import { listTeamUsers, updateUserRole, createTeamUser, deleteTeamUser, UserItem } from './actions';
+import { SearchIntegrationsCard } from './SearchIntegrationsCard';
 
 interface StoragePayload {
   databaseSize: string;
@@ -405,6 +406,9 @@ export default function SettingsPage() {
             </div>
           </div>
         </div>
+
+        {/* Search Engine API Integrations (Super Admin only) */}
+        <SearchIntegrationsCard />
 
         {/* Neon Database Storage & Auto-Maintenance (Super Admin only) */}
         {!storageUnauthorized && (

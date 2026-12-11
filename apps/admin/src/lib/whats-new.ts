@@ -60,14 +60,14 @@ export const WHATS_NEW_ITEMS: WhatsNewItem[] = [
   },
   {
     id: 'seo-link-audit',
-    title: 'SEO & Live Link Health Audit',
-    category: 'Site Health',
+    title: 'Self-Hosted SEO, Links, AEO & GEO Command Center',
+    category: 'Site Health & AI Visibility',
     badge: 'NEW',
     summary:
-      'Scan every page for missing SEO tags, thin content, and broken internal links verified live over HTTP (separating 404s from redirects).',
+      'Fix SEO metadata, alt text, broken links, 301 redirects, 404 logs, AEO FAQs/JSON-LD, llms.txt, robots.txt, and IndexNow directly inside /audit—with bulk AI fixes and trend history.',
     href: '/audit',
     navHrefs: ['/audit'],
-    ctaLabel: 'Open SEO & Link Audit',
+    ctaLabel: 'Open SEO, AEO & GEO Command Center',
     icon: 'shield',
   },
   {

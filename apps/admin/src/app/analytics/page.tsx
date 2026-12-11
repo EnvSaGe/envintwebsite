@@ -30,7 +30,7 @@ import { Sidebar } from '@/components/Sidebar';
 import {
   BarChart2, Globe, Users, Eye, TrendingUp, TrendingDown, Bot, Zap, ArrowUpRight,
   Monitor, Smartphone, Tablet, RefreshCw, Activity, MessageSquare,
-  Search, ExternalLink, ChevronDown, AlertCircle, Sparkles, Calendar,
+  Search, ExternalLink, ChevronDown, ChevronUp, AlertCircle, Sparkles, Calendar,
   Download, Copy, Check, Lightbulb, ShieldAlert, Printer, Target, Inbox, ChevronRight, Clock, CheckCircle2
 } from 'lucide-react';
 import Link from 'next/link';
@@ -375,6 +375,8 @@ export default function AnalyticsPage() {
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
   const [copiedBriefing, setCopiedBriefing] = useState(false);
+  // Default collapsed on page load / revisit; auto-expands only right after freshly generating
+  const [briefingExpanded, setBriefingExpanded] = useState(false);
 
   const activeRangeKey =
     rangeMode === 'custom'
@@ -506,6 +508,7 @@ export default function AnalyticsPage() {
         ...(json as AiBriefingPayload),
         isExactRangeMatch: true,
       });
+      setBriefingExpanded(true);
     } catch (e: any) {
       setAiError(e?.message || 'Could not generate AI briefing. Please try again.');
     } finally {
@@ -1058,6 +1061,29 @@ export default function AnalyticsPage() {
               {aiBriefing && (
                 <button
                   type="button"
+                  onClick={() => setBriefingExpanded((prev) => !prev)}
+                  aria-expanded={briefingExpanded}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '5px',
+                    padding: '7px 12px',
+                    borderRadius: '8px',
+                    border: '1px solid rgba(148, 163, 184, 0.35)',
+                    backgroundColor: briefingExpanded ? 'rgba(255, 255, 255, 0.12)' : 'rgba(16, 185, 129, 0.16)',
+                    color: briefingExpanded ? '#e2e8f0' : '#6ee7b7',
+                    fontSize: '0.78rem',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                  }}
+                >
+                  {briefingExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                  <span>{briefingExpanded ? 'Collapse' : 'Expand Briefing'}</span>
+                </button>
+              )}
+              {aiBriefing && (
+                <button
+                  type="button"
                   onClick={handleCopyBriefing}
                   style={{
                     display: 'inline-flex',
@@ -1165,19 +1191,48 @@ export default function AnalyticsPage() {
           )}
 
           {aiBriefing && (
-            <div style={{ marginTop: '18px', paddingTop: '16px', borderTop: '1px solid rgba(148, 163, 184, 0.2)', display: 'flex', flexDirection: 'column', gap: '14px' }}>
-              <div>
-                <p style={{ fontSize: '1rem', fontWeight: 700, color: '#ffffff', margin: 0, lineHeight: 1.45 }}>
-                  {aiBriefing.briefing.headline}
-                </p>
-                {aiBriefing.briefing.executiveSummary && (
-                  <p style={{ fontSize: '0.84rem', color: '#cbd5e1', margin: '6px 0 0', lineHeight: 1.6 }}>
-                    {aiBriefing.briefing.executiveSummary}
+            <div style={{ marginTop: '14px', paddingTop: '14px', borderTop: '1px solid rgba(148, 163, 184, 0.2)', display: 'flex', flexDirection: 'column', gap: '14px' }}>
+              <div
+                onClick={() => {
+                  if (!briefingExpanded) setBriefingExpanded(true);
+                }}
+                style={{
+                  cursor: briefingExpanded ? 'default' : 'pointer',
+                  display: 'flex',
+                  alignItems: 'flex-start',
+                  justifyContent: 'space-between',
+                  gap: '12px',
+                }}
+              >
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <p style={{ fontSize: '1rem', fontWeight: 700, color: '#ffffff', margin: 0, lineHeight: 1.45 }}>
+                    {aiBriefing.briefing.headline}
                   </p>
+                  {briefingExpanded && aiBriefing.briefing.executiveSummary && (
+                    <p style={{ fontSize: '0.84rem', color: '#cbd5e1', margin: '6px 0 0', lineHeight: 1.6 }}>
+                      {aiBriefing.briefing.executiveSummary}
+                    </p>
+                  )}
+                </div>
+                {!briefingExpanded && (
+                  <span
+                    style={{
+                      flexShrink: 0,
+                      fontSize: '0.74rem',
+                      fontWeight: 600,
+                      color: '#7dd3fc',
+                      whiteSpace: 'nowrap',
+                      marginTop: '2px',
+                    }}
+                  >
+                    Read full summary ↓
+                  </span>
                 )}
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '14px' }}>
+              {briefingExpanded && (
+                <>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '14px' }}>
                 {aiBriefing.briefing.highlights.length > 0 && (
                   <div style={{ backgroundColor: 'rgba(255, 255, 255, 0.05)', borderRadius: '10px', padding: '15px 17px', border: '1px solid rgba(52, 211, 153, 0.22)' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.75rem', fontWeight: 700, color: '#6ee7b7', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: '9px' }}>
@@ -1259,6 +1314,8 @@ export default function AnalyticsPage() {
                     ))}
                   </div>
                 </div>
+              )}
+                </>
               )}
             </div>
           )}

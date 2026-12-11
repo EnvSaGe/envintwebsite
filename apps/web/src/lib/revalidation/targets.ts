@@ -15,6 +15,7 @@ export interface RevalidationTargets {
 const MAX_TARGETS = 200;
 const TAG_PATTERN = /^(?:(?:page:|template:|record:|global:|archive:|insight:|impact:|team:|service:|tax:)[a-z0-9_:/.-]+|insights:list|impacts:list|team:list|services:list)$/;
 const SAFE_PATH_PATTERN = /^\/(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_-]*\/?$/;
+const WELL_KNOWN_SEO_PATHS = new Set(['/sitemap.xml', '/robots.txt', '/llms.txt', '/llms-full.txt']);
 
 function trailingSlash(pathname: string): string {
   const normalized = normalizeRoutePath(pathname);
@@ -83,8 +84,15 @@ export function normalizeRevalidationRequest(input: unknown): RevalidationTarget
   const rejectedPaths: string[] = [];
   const rejectedTags: string[] = [];
   for (const item of rawPaths) {
-    if (typeof item !== 'string' || !SAFE_PATH_PATTERN.test(item)) rejectedPaths.push(String(item));
-    else paths.push(trailingSlash(item));
+    if (typeof item !== 'string') {
+      rejectedPaths.push(String(item));
+    } else if (WELL_KNOWN_SEO_PATHS.has(item.trim())) {
+      paths.push(item.trim());
+    } else if (!SAFE_PATH_PATTERN.test(item)) {
+      rejectedPaths.push(String(item));
+    } else {
+      paths.push(trailingSlash(item));
+    }
   }
   for (const item of rawTags) {
     if (typeof item !== 'string' || item.length > 255 || !TAG_PATTERN.test(item)) rejectedTags.push(String(item));

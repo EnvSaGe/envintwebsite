@@ -1,5 +1,6 @@
 import React from 'react';
 import Link from 'next/link';
+import { NotFoundLogger } from '@/components/NotFoundLogger';
 
 export default function NotFound() {
   return (
@@ -12,6 +13,7 @@ export default function NotFound() {
       backgroundColor: '#ffffff',
       padding: '120px 24px 80px',
     }}>
+      <NotFoundLogger />
       <div style={{ maxWidth: '560px' }}>
         <div style={{
           fontFamily: '"Neue Montreal", sans-serif',

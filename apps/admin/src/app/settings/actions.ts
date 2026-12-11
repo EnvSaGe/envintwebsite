@@ -13,8 +13,18 @@
  */
 
 import { clerkClient } from '@clerk/nextjs/server';
-import { requireRole } from '@/lib/clerk-rbac';
+import { getCurrentUserInfo, getCurrentUserRole, requireRole } from '@/lib/clerk-rbac';
 import { revalidatePath } from 'next/cache';
+import {
+  readStoredSearchIntegrations,
+  removeBingWebmasterCredentials,
+  removeGoogleSearchConsoleCredentials,
+  retestStoredIntegration,
+  saveBingWebmasterCredentials,
+  saveGoogleSearchConsoleCredentials,
+  toPublicStatus,
+  type SearchIntegrationsPublicStatus,
+} from '@/lib/audit/search-console';
 
 export interface UserItem {
   id: string;
@@ -168,4 +178,176 @@ export async function deleteTeamUser(userId: string) {
       'Failed to delete user';
     return { success: false, error: errorDetail };
   }
+}
+
+// ============================================================================
+// SUPER-ADMIN-ONLY SEARCH ENGINE API INTEGRATIONS (GSC + BING WEBMASTER)
+// ============================================================================
+
+export async function getSearchIntegrationsSettings(): Promise<{
+  success: boolean;
+  isSuperAdmin: boolean;
+  status: SearchIntegrationsPublicStatus | null;
+  error?: string;
+}> {
+  try {
+    const role = await requireRole(['super_admin', 'editor']);
+    if (role !== 'super_admin') {
+      return { success: true, isSuperAdmin: false, status: null };
+    }
+    const stored = await readStoredSearchIntegrations();
+    return {
+      success: true,
+      isSuperAdmin: true,
+      status: toPublicStatus(stored),
+    };
+  } catch (err: any) {
+    return {
+      success: false,
+      isSuperAdmin: false,
+      status: null,
+      error: err?.message || 'Failed to load integration settings.',
+    };
+  }
+}
+
+export async function saveGoogleSearchConsoleKey(input: {
+  propertyUrl: string;
+  serviceAccountJson: string;
+}): Promise<{
+  success: boolean;
+  testOk?: boolean;
+  message: string;
+  status?: SearchIntegrationsPublicStatus;
+}> {
+  try {
+    await requireRole(['super_admin']);
+    const actor = await getCurrentUserInfo();
+    const res = await saveGoogleSearchConsoleCredentials({
+      propertyUrl: input.propertyUrl,
+      serviceAccountJson: input.serviceAccountJson,
+      updatedBy: actor?.name || 'Super Admin',
+    });
+    revalidatePath('/settings');
+    revalidatePath('/audit');
+    return {
+      success: true,
+      testOk: res.ok,
+      message: res.message,
+      status: res.status,
+    };
+  } catch (err: any) {
+    return {
+      success: false,
+      message: err?.message || 'Could not save Google Search Console credentials.',
+    };
+  }
+}
+
+export async function removeGoogleSearchConsoleKey(): Promise<{
+  success: boolean;
+  message: string;
+  status?: SearchIntegrationsPublicStatus;
+}> {
+  try {
+    await requireRole(['super_admin']);
+    const status = await removeGoogleSearchConsoleCredentials();
+    revalidatePath('/settings');
+    revalidatePath('/audit');
+    return {
+      success: true,
+      message: 'Google Search Console credentials permanently removed.',
+      status,
+    };
+  } catch (err: any) {
+    return {
+      success: false,
+      message: err?.message || 'Could not remove Google Search Console credentials.',
+    };
+  }
+}
+
+export async function saveBingWebmasterKey(input: {
+  siteUrl: string;
+  apiKey: string;
+}): Promise<{
+  success: boolean;
+  testOk?: boolean;
+  message: string;
+  status?: SearchIntegrationsPublicStatus;
+}> {
+  try {
+    await requireRole(['super_admin']);
+    const actor = await getCurrentUserInfo();
+    const res = await saveBingWebmasterCredentials({
+      siteUrl: input.siteUrl,
+      apiKey: input.apiKey,
+      updatedBy: actor?.name || 'Super Admin',
+    });
+    revalidatePath('/settings');
+    revalidatePath('/audit');
+    return {
+      success: true,
+      testOk: res.ok,
+      message: res.message,
+      status: res.status,
+    };
+  } catch (err: any) {
+    return {
+      success: false,
+      message: err?.message || 'Could not save Bing Webmaster API key.',
+    };
+  }
+}
+
+export async function removeBingWebmasterKey(): Promise<{
+  success: boolean;
+  message: string;
+  status?: SearchIntegrationsPublicStatus;
+}> {
+  try {
+    await requireRole(['super_admin']);
+    const status = await removeBingWebmasterCredentials();
+    revalidatePath('/settings');
+    revalidatePath('/audit');
+    return {
+      success: true,
+      message: 'Bing Webmaster API key permanently removed.',
+      status,
+    };
+  } catch (err: any) {
+    return {
+      success: false,
+      message: err?.message || 'Could not remove Bing Webmaster API key.',
+    };
+  }
+}
+
+export async function testSearchIntegrationAction(provider: 'gsc' | 'bing'): Promise<{
+  success: boolean;
+  testOk: boolean;
+  message: string;
+  status?: SearchIntegrationsPublicStatus;
+}> {
+  try {
+    await requireRole(['super_admin']);
+    const res = await retestStoredIntegration(provider);
+    revalidatePath('/settings');
+    return {
+      success: true,
+      testOk: res.ok,
+      message: res.message,
+      status: res.status,
+    };
+  } catch (err: any) {
+    return {
+      success: false,
+      testOk: false,
+      message: err?.message || 'Connection test failed.',
+    };
+  }
+}
+
+export async function getCurrentRoleForSettings(): Promise<'super_admin' | 'editor' | null> {
+  return getCurrentUserRole();
 }

@@ -1,0 +1,14 @@
+# Exclude unrelated workspace apps, local secrets, and build artifacts from web-v2 Vercel deploy
+node_modules
+**/node_modules
+.next
+**/.next
+.git
+.env
+.env.*
+**/.env
+**/.env.*
+apps/web
+apps/admin
+docs
+scripts
