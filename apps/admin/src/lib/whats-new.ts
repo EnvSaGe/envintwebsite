@@ -25,10 +25,10 @@ export interface WhatsNewItem {
 }
 
 export const WHATS_NEW_RELEASE = {
-  id: '2026-12-update',
-  label: 'December 2026 Update',
+  id: '2026-12-11-command-center',
+  label: 'December 11, 2026 Update',
   headline: 'New Upgrades in Envint CMS',
-  subtitle: 'AI briefings, lead funnel insights, live site health checks, leads pipeline & smarter visual editing.',
+  subtitle: 'Full SEO/AEO/GEO Command Center, Google & Bing Search Console integration, and cleaner collapsible briefings.',
   /** Sidebar badges and Dashboard banner retire automatically after this date. */
   expiresAt: '2027-01-31T23:59:59Z',
 } as const;
@@ -40,7 +40,7 @@ export const WHATS_NEW_ITEMS: WhatsNewItem[] = [
     category: 'Analytics',
     badge: 'AI',
     summary:
-      'Generate a leadership-ready performance briefing saved for your whole team, or export a branded PDF report in one click.',
+      'Generate a leadership-ready performance briefing saved for your whole team, export a branded PDF report, and enjoy compact auto-collapse summaries when revisiting.',
     href: '/analytics',
     navHrefs: ['/analytics'],
     ctaLabel: 'Open Analytics & AI',
@@ -64,10 +64,22 @@ export const WHATS_NEW_ITEMS: WhatsNewItem[] = [
     category: 'Site Health & AI Visibility',
     badge: 'NEW',
     summary:
-      'Fix SEO metadata, alt text, broken links, 301 redirects, 404 logs, AEO FAQs/JSON-LD, llms.txt, robots.txt, and IndexNow directly inside /audit—with bulk AI fixes and trend history.',
+      'Fix SEO metadata, alt text, broken links, 301 redirects, 404 logs, AEO FAQs/JSON-LD, llms.txt, robots.txt, IndexNow, plus live Google Search Console & Bing Webmaster metrics inside /audit.',
     href: '/audit',
     navHrefs: ['/audit'],
     ctaLabel: 'Open SEO, AEO & GEO Command Center',
+    icon: 'shield',
+  },
+  {
+    id: 'search-console-bing-keys',
+    title: 'Google Search Console & Bing Webmaster API Keys',
+    category: 'Settings & Integrations',
+    badge: 'NEW',
+    summary:
+      'Super Admins can securely add, test, or remove encrypted Google Search Console & Bing Webmaster API credentials in Settings to stream live clicks & rankings into /audit with zero DB bloat.',
+    href: '/settings',
+    navHrefs: ['/settings'],
+    ctaLabel: 'Manage API Keys',
     icon: 'shield',
   },
   {

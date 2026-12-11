@@ -15,6 +15,7 @@ import type { AuditContentType, AuditedContentItem } from '@/lib/audit/types';
 import type { AuditReferenceCatalog } from '../actions';
 import { QuickFixDrawer } from './QuickFixDrawer';
 import { BulkAiFixModal } from './BulkAiFixModal';
+import { TabGuideCard } from './TabGuideCard';
 
 type SeoFilter = 'ALL_SEO' | 'META' | 'DUPLICATES' | 'CANONICAL_NOINDEX' | 'STRUCTURE' | 'ALT_MEDIA' | 'HEALTHY';
 type TypeFilter = 'ALL' | AuditContentType;
@@ -122,6 +123,50 @@ export function OnPageSeoTab({ items, catalog, onRefreshAudit }: OnPageSeoTabPro
 
   return (
     <div>
+      <TabGuideCard
+        tabTitle="Search Basics (On-Page SEO)"
+        plainSummary="Controls the title, summary description, headings, and cover image Google shows for each page on envintglobal.com."
+        accentColor="#004E35"
+        steps={[
+          'Pick a filter pill below (start with "Title & Desc" or "Duplicates" for the biggest Google impact).',
+          'Click "Quick Fix" on any single page to edit and save live, OR tick checkboxes and click "Bulk AI Fix" to draft up to 20 pages at once.',
+          'Every save updates the live website automatically — no developer or redeploy needed.',
+        ]}
+        useCases={[
+          {
+            title: 'Bulk AI Fix All Meta',
+            whenToUse: 'Many articles or pages are missing a Google SEO Title or Meta Description.',
+            howItHelps: 'AI reads each page and drafts crisp Google-sized titles (≤60 chars) & descriptions (≤160 chars) for your review.',
+            actionLabel: missingMetaItems.length > 0 ? `Fix ${Math.min(missingMetaItems.length, 20)} Pages with AI` : 'View Title & Desc Flags',
+            onAction: () => {
+              if (missingMetaItems.length > 0) setBulkItems(missingMetaItems);
+              else setFilter('META');
+            },
+          },
+          {
+            title: 'Duplicates Filter',
+            whenToUse: 'Two or more pages accidentally share the exact same Google title or description.',
+            howItHelps: 'Stops pages from competing against each other in Google search results.',
+            actionLabel: 'Show Duplicates',
+            onAction: () => setFilter('DUPLICATES'),
+          },
+          {
+            title: 'Canonical / noIndex Safety',
+            whenToUse: 'A live page is accidentally hidden from Google (noIndex) or points to the wrong main URL.',
+            howItHelps: 'Ensures important Envint pages are actually visible on Google.',
+            actionLabel: 'Check Indexing Flags',
+            onAction: () => setFilter('CANONICAL_NOINDEX'),
+          },
+          {
+            title: 'Alt, Cover & Categories',
+            whenToUse: 'Articles are missing a cover image, image description (alt text), or category tag.',
+            howItHelps: 'Makes cards look sharp on the site and improves Google Image & accessibility scores.',
+            actionLabel: 'Show Media & Tag Gaps',
+            onAction: () => setFilter('ALT_MEDIA'),
+          },
+        ]}
+      />
+
       {/* Action Toolbar */}
       <div
         style={{

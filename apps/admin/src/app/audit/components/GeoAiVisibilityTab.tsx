@@ -20,6 +20,7 @@ import type { AuditReferenceCatalog } from '../actions';
 import { assignInsightAuthor, quickUpdateAuthorProfile } from '../aeo-geo-actions';
 import { LlmsTxtEditor } from './LlmsTxtEditor';
 import { RobotsTxtEditor } from './RobotsTxtEditor';
+import { TabGuideCard } from './TabGuideCard';
 
 type GeoSubView = 'telemetry' | 'eeat' | 'citability' | 'llms' | 'robots';
 
@@ -144,6 +145,47 @@ export function GeoAiVisibilityTab({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+      <TabGuideCard
+        tabTitle="AI Search Visibility & Author Trust (GEO)"
+        plainSummary="Shows how often ChatGPT, Perplexity & Claude read Envint, lets you control what they see (/llms.txt & robots.txt), and connects articles to real Envint experts."
+        accentColor="#0f766e"
+        steps={[
+          'Check "AI Crawls & Referrals" to see which AI assistants are visiting Envint and which popular pages have open fixes.',
+          'Open "E-E-A-T & Authors" to attach a real Envint partner/advisor (with LinkedIn profile) to unattributed articles — Google & AI trust named experts far more.',
+          'Run "AI Citability Analyzer" on key pages to see exactly what ChatGPT/Perplexity extracts and get copy-pasteable improvements.',
+        ]}
+        useCases={[
+          {
+            title: 'AI Crawls & Referrals',
+            whenToUse: 'You want to know if GPTBot, ClaudeBot, and PerplexityBot are reading Envint and sending traffic.',
+            howItHelps: 'Highlights the exact AI-crawled pages that need fixing first for maximum AI citation lift.',
+            actionLabel: 'View AI Telemetry',
+            onAction: () => setSubView('telemetry'),
+          },
+          {
+            title: 'E-E-A-T & Author Verification',
+            whenToUse: 'Insights show generic "Envint" as author instead of a named partner or advisor.',
+            howItHelps: 'Links articles to real authors + LinkedIn profiles, boosting Google & AI credibility signals.',
+            actionLabel: `Fix Authors (${unattributedInsights.length + incompleteAuthors.length})`,
+            onAction: () => setSubView('eeat'),
+          },
+          {
+            title: 'AI Citability Analyzer',
+            whenToUse: 'You want to test how clearly an AI assistant understands a specific page before promoting it.',
+            howItHelps: 'Scores citability out of 100 and gives ready-to-paste text improvements.',
+            actionLabel: 'Test a Page Now',
+            onAction: () => setSubView('citability'),
+          },
+          {
+            title: 'llms.txt & robots.txt Studios',
+            whenToUse: 'You want to update Envint’s official AI company brief (/llms.txt) or allow/block specific AI bots (/robots.txt).',
+            howItHelps: 'Updates live AI crawler files safely without touching code (with built-in guard against blocking Google).',
+            actionLabel: 'Open llms.txt Studio',
+            onAction: () => setSubView('llms'),
+          },
+        ]}
+      />
+
       {/* Sub-view Bar */}
       <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
         {(

@@ -19,6 +19,7 @@ import {
 import type { AeoFaqItem, OrganizationSchemaConfig } from '@envint/shared';
 import type { AuditedContentItem } from '@/lib/audit/types';
 import { saveItemAeoAndSchema, saveOrganizationSchemaConfig } from '../aeo-geo-actions';
+import { TabGuideCard } from './TabGuideCard';
 
 interface AeoSchemaTabProps {
   items: AuditedContentItem[];
@@ -146,6 +147,43 @@ export function AeoSchemaTab({ items, orgSchema, onRefreshAudit, onOrgSaved }: A
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+      <TabGuideCard
+        tabTitle="AI Answers & FAQs (AEO & Schema)"
+        plainSummary="Adds short direct answers and structured FAQs so Google AI Overviews, ChatGPT, and voice assistants quote Envint accurately."
+        accentColor="#7c3aed"
+        steps={[
+          'Pick any important page, Enviki article, or Case Study from the list on the left.',
+          'Click "AI Generate Quick Answer & FAQs" to automatically draft a 40–60 word executive answer + 3–5 FAQs.',
+          'Review/edit the text if needed, then click "Save AEO & Schema Live" — it automatically injects Google-valid FAQPage code.',
+        ]}
+        useCases={[
+          {
+            title: 'AI Quick Answer Summary',
+            whenToUse: 'A key service page or Enviki guide should be quoted verbatim by Google AI Overviews or Perplexity.',
+            howItHelps: 'Gives AI engines a crisp, verified 40–60 word answer straight from Envint instead of guessing.',
+          },
+          {
+            title: 'Page FAQs (FAQPage JSON-LD)',
+            whenToUse: 'Clients commonly ask 3–5 follow-up questions about a topic (e.g., BRSR Core, Scope 3, ESG DD).',
+            howItHelps: 'Automatically adds structured FAQ markup that search engines and answer engines love to cite.',
+          },
+          {
+            title: 'Global Organization Entity',
+            whenToUse: 'Envint updates its office cities, official LinkedIn/social profiles, logo, or company description.',
+            howItHelps: 'Keeps Google Knowledge Graph and AI models accurate about who Envint Services LLP is.',
+            actionLabel: orgOpen ? 'Hide Organization Editor' : 'Open Organization Entity',
+            onAction: () => setOrgOpen(true),
+          },
+          {
+            title: 'Live JSON-LD Inspector',
+            whenToUse: 'You want to double-check that Google sees zero schema errors on the selected page.',
+            howItHelps: 'Shows PASS/WARNING/ERROR status and lets you copy the structured data in one click.',
+            actionLabel: 'Inspect Live JSON-LD',
+            onAction: () => setJsonLdExpanded(true),
+          },
+        ]}
+      />
+
       {/* Collapsible Global Organization JSON-LD Card */}
       <div style={{ backgroundColor: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '14px 18px' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>

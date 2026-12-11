@@ -30,6 +30,7 @@ import {
   updateIndexNowSettings,
 } from '../aeo-geo-actions';
 import { SearchPerformancePanel } from './SearchPerformancePanel';
+import { TabGuideCard } from './TabGuideCard';
 
 interface TechnicalHistoryTabProps {
   report: AuditReport;
@@ -207,6 +208,43 @@ export function TechnicalHistoryTab({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+      <TabGuideCard
+        tabTitle="Search Console, Indexing & Media"
+        plainSummary="Streams live Google & Bing clicks/rankings, pushes fresh updates straight to Bing & ChatGPT Search (IndexNow), checks sitemap.xml, and fixes missing image alt text."
+        accentColor="#b45309"
+        steps={[
+          'Click "Fetch Live Search Data" below to see real 28-day clicks, impressions & top keywords from Google Search Console & Bing (Super Admins connect keys in Settings).',
+          'Use "IndexNow Instant Indexing" after major updates so Bing, Microsoft Copilot & ChatGPT Search index your changes in minutes instead of weeks.',
+          'Expand "Media Library Hygiene" to let AI write missing image descriptions (alt text) in bulk, or export CSV/JSON audit reports for meetings.',
+        ]}
+        useCases={[
+          {
+            title: 'Live Google & Bing Performance',
+            whenToUse: 'You want real organic clicks, impressions, CTR, and top search queries without leaving the CMS.',
+            howItHelps: 'Fetches live data on demand with zero extra database storage.',
+          },
+          {
+            title: 'IndexNow Instant Indexing',
+            whenToUse: 'You just published a new Enviki article or updated a service page and want Bing & ChatGPT Search to see it fast.',
+            howItHelps: 'Pings search engines immediately — turn on Auto-Ping to make it 100% hands-free.',
+          },
+          {
+            title: 'Audit History & CSV/JSON Export',
+            whenToUse: 'You want to track how your site health score improved over time or share a spreadsheet with leadership.',
+            howItHelps: 'Shows your trend chart and exports a full audit spreadsheet in one click.',
+            actionLabel: historyExpanded ? 'Hide History' : 'Expand Audit History',
+            onAction: () => setHistoryExpanded(true),
+          },
+          {
+            title: 'Media Library & Bulk AI Alt-Text',
+            whenToUse: 'Images are missing accessible descriptions or are heavier than 300 KB.',
+            howItHelps: 'Generates descriptive alt text for up to 20 images at once for better accessibility & image SEO.',
+            actionLabel: mediaExpanded ? 'Hide Media List' : `Fix Media (${missingAltAssets.length} missing alt)`,
+            onAction: () => setMediaExpanded(true),
+          },
+        ]}
+      />
+
       {/* Live Google Search Console & Bing Webmaster Performance (On-Demand, Zero DB Bloat) */}
       <SearchPerformancePanel />
 

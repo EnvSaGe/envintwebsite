@@ -39,6 +39,12 @@ function scoreBg(score: number): string {
   return '#fef2f2';
 }
 
+function scoreLabel(score: number): string {
+  if (score >= 85) return 'Healthy';
+  if (score >= 65) return 'Needs Attention';
+  return 'Action Needed';
+}
+
 export function AuditHeaderScores({
   report,
   running,
@@ -132,10 +138,10 @@ export function AuditHeaderScores({
             }}
           >
             <ShieldCheck size={28} color="#004E35" />
-            <span>SEO, Links, AEO &amp; GEO Command Center</span>
+            <span>Website Health, Search &amp; AI Visibility Hub</span>
           </h1>
           <p style={{ color: '#64748b', fontSize: '0.88rem', margin: '5px 0 0' }}>
-            Self-hosted site intelligence: audit, fix inline or in bulk, manage redirects &amp; AI crawler policies, and revalidate live—zero third-party subscriptions.
+            One self-hosted workspace to keep <strong>envintglobal.com</strong> healthy on Google, Bing, ChatGPT &amp; Perplexity — fix titles, broken links, FAQs, redirects, and indexing with zero coding.
           </p>
         </div>
 
@@ -371,11 +377,27 @@ export function AuditHeaderScores({
                   </span>
                 </div>
 
-                <div style={{ display: 'flex', alignItems: 'baseline', gap: '5px' }}>
-                  <span style={{ fontSize: '1.55rem', fontWeight: 800, color: c, lineHeight: 1 }}>
-                    {p.score !== null ? p.score : '—'}
-                  </span>
-                  {p.score !== null && <span style={{ fontSize: '0.75rem', color: '#94a3b8' }}>/100</span>}
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}>
+                  <div style={{ display: 'flex', alignItems: 'baseline', gap: '5px' }}>
+                    <span style={{ fontSize: '1.55rem', fontWeight: 800, color: c, lineHeight: 1 }}>
+                      {p.score !== null ? p.score : '—'}
+                    </span>
+                    {p.score !== null && <span style={{ fontSize: '0.75rem', color: '#94a3b8' }}>/100</span>}
+                  </div>
+                  {p.score !== null && (
+                    <span
+                      style={{
+                        fontSize: '0.66rem',
+                        fontWeight: 700,
+                        padding: '2px 7px',
+                        borderRadius: '999px',
+                        backgroundColor: bg,
+                        color: c,
+                      }}
+                    >
+                      {scoreLabel(p.score)}
+                    </span>
+                  )}
                 </div>
 
                 <div style={{ fontSize: '0.72rem', color: '#64748b', lineHeight: 1.35 }}>{p.sub}</div>

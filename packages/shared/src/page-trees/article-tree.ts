@@ -235,7 +235,7 @@ export function convertArticleToPageTree(article: ArticleInput): PageBlockTree {
 
   const coverUrl = article.coverImageUrl || '/images/hero-wetland.webp';
 
-  // 1. Hero Cover Image Banner (380px full width at the very top, exactly like public site)
+  // 1. Hero Cover Image Banner (matches canonical article template: clean centered 16:9 cover with navbar clearance, no gray overlay bleed)
   const secHeroId = `sec_${prefix}_hero`;
   const contHeroId = `cont_${prefix}_hero`;
   const imgHeroId = `img_${prefix}_hero`;
@@ -246,16 +246,16 @@ export function convertArticleToPageTree(article: ArticleInput): PageBlockTree {
     secHeroId,
     [contHeroId],
     {
-      paddingTop: '0',
+      paddingTop: '92px',
       paddingBottom: '0',
-      paddingLeft: '0',
-      paddingRight: '0',
-      minHeight: '380px',
-      overflow: 'hidden',
-      backgroundColor: '#F1F5F9',
-      backgroundOverlay: 'linear-gradient(to top, rgba(0, 0, 0, 0.4) 0%, transparent 60%)',
+      paddingLeft: '24px',
+      paddingRight: '24px',
+      backgroundColor: '#f8fafc',
     },
-    { mobile: { minHeight: '240px' } },
+    {
+      tablet: { paddingTop: '82px', paddingBottom: '0', paddingLeft: '24px', paddingRight: '24px' },
+      mobile: { paddingTop: '74px', paddingBottom: '0', paddingLeft: '16px', paddingRight: '16px' },
+    },
     'Cover Banner Section'
   );
 
@@ -264,10 +264,13 @@ export function convertArticleToPageTree(article: ArticleInput): PageBlockTree {
     secHeroId,
     [imgHeroId],
     {
-      maxWidth: '100%',
+      maxWidth: '1200px',
       width: '100%',
+      marginLeft: 'auto',
+      marginRight: 'auto',
       paddingLeft: '0',
       paddingRight: '0',
+      textAlign: 'center',
     },
     'Cover Banner Wrapper'
   );
@@ -286,7 +289,7 @@ export function convertArticleToPageTree(article: ArticleInput): PageBlockTree {
       marginRight: 'auto',
       display: 'block',
     },
-    { tablet: { width: '90%' }, mobile: { width: '100%', height: '240px', borderRadius: '14px' } },
+    { tablet: { width: '90%' }, mobile: { width: '100%', borderRadius: '14px' } },
     'Cover Banner Image'
   );
 
@@ -308,9 +311,12 @@ export function convertArticleToPageTree(article: ArticleInput): PageBlockTree {
       paddingBottom: '0',
       paddingLeft: '24px',
       paddingRight: '24px',
-      backgroundColor: 'transparent',
+      backgroundColor: '#f8fafc',
     },
-    {},
+    {
+      tablet: { paddingTop: '0', paddingBottom: '0', paddingLeft: '24px', paddingRight: '24px' },
+      mobile: { paddingTop: '0', paddingBottom: '0', paddingLeft: '16px', paddingRight: '16px' },
+    },
     'Article Header Section'
   );
 
@@ -338,16 +344,16 @@ export function convertArticleToPageTree(article: ArticleInput): PageBlockTree {
       marginTop: '-80px',
       position: 'relative',
       zIndex: 9,
+      maxWidth: '960px',
       backgroundColor: '#FFFFFF',
-      borderRadius: '4px',
-      boxShadow: '0 4px 20px rgba(0, 0, 0, 0.05)',
+      borderRadius: '4px 4px 0 0',
       paddingTop: '56px',
-      paddingBottom: '24px',
+      paddingBottom: '20px',
       paddingLeft: '64px',
       paddingRight: '64px',
-      marginBottom: '40px',
+      marginBottom: '0',
     },
-    { mobile: { paddingLeft: '20px', paddingRight: '20px', marginTop: '-40px' } },
+    { mobile: { paddingTop: '28px', paddingLeft: '20px', paddingRight: '20px', paddingBottom: '16px', marginTop: '-40px' } },
     'Article Header Card'
   );
 
@@ -450,12 +456,15 @@ export function convertArticleToPageTree(article: ArticleInput): PageBlockTree {
     [contBodyId],
     {
       paddingTop: '0',
-      paddingBottom: '80px',
+      paddingBottom: '96px',
       paddingLeft: '24px',
       paddingRight: '24px',
-      backgroundColor: '#FFFFFF',
+      backgroundColor: '#f8fafc',
     },
-    {},
+    {
+      tablet: { paddingTop: '0', paddingBottom: '80px', paddingLeft: '24px', paddingRight: '24px' },
+      mobile: { paddingTop: '0', paddingBottom: '64px', paddingLeft: '16px', paddingRight: '16px' },
+    },
     'Article Body Section'
   );
 
@@ -464,11 +473,18 @@ export function convertArticleToPageTree(article: ArticleInput): PageBlockTree {
     secBodyId,
     blockIds,
     {
-      maxWidth: '860px',
+      maxWidth: '960px',
       marginLeft: 'auto',
       marginRight: 'auto',
       width: '100%',
+      backgroundColor: '#FFFFFF',
+      borderRadius: '0 0 4px 4px',
+      paddingTop: '0',
+      paddingBottom: '56px',
+      paddingLeft: '64px',
+      paddingRight: '64px',
     },
+    { mobile: { paddingLeft: '20px', paddingRight: '20px', paddingBottom: '36px' } },
     'Article Body Container'
   );
 

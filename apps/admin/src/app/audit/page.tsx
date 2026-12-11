@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { Sidebar } from '@/components/Sidebar';
-import { AlertCircle, CheckCircle2, RefreshCw } from 'lucide-react';
+import { AlertCircle, CheckCircle2, RefreshCw, FileSearch, Link2, Bot, Globe2, Cpu } from 'lucide-react';
 import {
   DEFAULT_LLMS_CONFIG,
   DEFAULT_ORGANIZATION_SCHEMA_CONFIG,
@@ -21,6 +21,7 @@ import {
 } from './actions';
 import { loadSeoGlobalSettings } from './aeo-geo-actions';
 import { AuditHeaderScores, type CommandTabId } from './components/AuditHeaderScores';
+import { AuditPlaybookBanner } from './components/AuditPlaybookBanner';
 import { OnPageSeoTab } from './components/OnPageSeoTab';
 import { LinksAndRedirectsTab } from './components/LinksAndRedirectsTab';
 import { AeoSchemaTab } from './components/AeoSchemaTab';
@@ -47,6 +48,7 @@ export default function ContentAuditCommandCenterPage() {
   const [runningAudit, setRunningAudit] = useState(false);
   // Default collapsed on page load / revisit; auto-expands right after freshly running an audit
   const [summaryExpanded, setSummaryExpanded] = useState(false);
+  const [playbookOpen, setPlaybookOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -137,6 +139,13 @@ export default function ContentAuditCommandCenterPage() {
           onRunAudit={() => runFullAudit('Full site audit completed and snapshot saved.')}
         />
 
+        <AuditPlaybookBanner
+          report={report}
+          open={playbookOpen}
+          onToggle={() => setPlaybookOpen((prev) => !prev)}
+          onSelectTab={setActiveTab}
+        />
+
         {toast && (
           <div
             style={{
@@ -178,29 +187,60 @@ export default function ContentAuditCommandCenterPage() {
           </div>
         )}
 
-        {/* Tab Bar */}
+        {/* Clean Plain-English Tab Bar */}
         <div
           style={{
             display: 'flex',
-            gap: '6px',
+            gap: '8px',
             flexWrap: 'wrap',
             borderBottom: '1px solid #e2e8f0',
             marginBottom: '18px',
-            paddingBottom: '10px',
+            paddingBottom: '12px',
           }}
           role="tablist"
-          aria-label="SEO Command Center Tabs"
+          aria-label="Website Health and Search Tabs"
         >
           {(
             [
-              { id: 'seo', label: '1. On-Page SEO & Content' },
-              { id: 'links', label: '2. Links, Media & Redirects' },
-              { id: 'aeo', label: '3. AEO & Schema Studio' },
-              { id: 'geo', label: '4. GEO & AI Visibility' },
-              { id: 'technical', label: '5. Technical, IndexNow & History' },
-            ] as Array<{ id: CommandTabId; label: string }>
+              {
+                id: 'seo',
+                label: '1. Search Basics (SEO)',
+                hint: 'Titles, descriptions & headings',
+                icon: FileSearch,
+                badge: report ? report.summary.missingSeoCount : null,
+              },
+              {
+                id: 'links',
+                label: '2. Links & 404s',
+                hint: 'Dead links & redirects',
+                icon: Link2,
+                badge: report ? report.summary.brokenLinksCount + report.summary.open404Count : null,
+              },
+              {
+                id: 'aeo',
+                label: '3. AI Answers & FAQs',
+                hint: 'Quick answers & JSON-LD',
+                icon: Bot,
+                badge: report ? report.summary.missingAeoCount : null,
+              },
+              {
+                id: 'geo',
+                label: '4. AI Visibility (GEO)',
+                hint: 'ChatGPT, llms.txt & authors',
+                icon: Globe2,
+                badge: null,
+              },
+              {
+                id: 'technical',
+                label: '5. Search Console & Indexing',
+                hint: 'Google/Bing data, media & history',
+                icon: Cpu,
+                badge: null,
+              },
+            ] as Array<{ id: CommandTabId; label: string; hint: string; icon: typeof FileSearch; badge: number | null }>
           ).map((t) => {
             const active = activeTab === t.id;
+            const Icon = t.icon;
             return (
               <button
                 key={t.id}
@@ -209,17 +249,44 @@ export default function ContentAuditCommandCenterPage() {
                 aria-selected={active}
                 onClick={() => setActiveTab(t.id)}
                 style={{
-                  padding: '8px 15px',
-                  borderRadius: '8px',
-                  border: active ? '1px solid #004E35' : '1px solid transparent',
-                  backgroundColor: active ? '#004E35' : 'transparent',
-                  color: active ? '#ffffff' : '#475569',
-                  fontSize: '0.84rem',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                  padding: '9px 14px',
+                  borderRadius: '10px',
+                  border: active ? '1px solid #004E35' : '1px solid #e2e8f0',
+                  backgroundColor: active ? '#004E35' : '#ffffff',
+                  color: active ? '#ffffff' : '#334155',
+                  fontSize: '0.82rem',
                   fontWeight: 700,
                   cursor: 'pointer',
+                  textAlign: 'left',
+                  boxShadow: active ? '0 3px 10px rgba(0, 78, 53, 0.16)' : 'none',
                 }}
               >
-                {t.label}
+                <Icon size={15} color={active ? '#8FD3FF' : '#64748b'} />
+                <div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <span>{t.label}</span>
+                    {t.badge !== null && t.badge > 0 && (
+                      <span
+                        style={{
+                          fontSize: '0.68rem',
+                          fontWeight: 800,
+                          padding: '1px 6px',
+                          borderRadius: '999px',
+                          backgroundColor: active ? 'rgba(255,255,255,0.2)' : '#fef3c7',
+                          color: active ? '#ffffff' : '#92400e',
+                        }}
+                      >
+                        {t.badge}
+                      </span>
+                    )}
+                  </div>
+                  <div style={{ fontSize: '0.68rem', fontWeight: 500, color: active ? 'rgba(255,255,255,0.78)' : '#64748b', marginTop: '1px' }}>
+                    {t.hint}
+                  </div>
+                </div>
               </button>
             );
           })}

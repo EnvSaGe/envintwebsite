@@ -13,6 +13,8 @@ import {
   CheckCircle2,
   AlertTriangle,
   ExternalLink,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 import type { AuditedContentItem, ExternalLinkAuditRow } from '@/lib/audit/types';
 import {
@@ -23,6 +25,7 @@ import {
 } from '../link-actions';
 import { RedirectManagerPanel } from './RedirectManagerPanel';
 import { NotFoundLogPanel } from './NotFoundLogPanel';
+import { TabGuideCard } from './TabGuideCard';
 
 type LinksSubView = 'broken_internal' | 'external' | 'orphans' | 'redirects' | 'not_found';
 
@@ -48,7 +51,8 @@ export function LinksAndRedirectsTab({
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [bypassBusy, setBypassBusy] = useState(false);
 
-  // Site-wide find & replace state
+  // Site-wide find & replace state (collapsed by default to keep broken links immediately visible)
+  const [rewriterOpen, setRewriterOpen] = useState(false);
   const [findUrl, setFindUrl] = useState('');
   const [replaceUrl, setReplaceUrl] = useState('');
   const [previewMatches, setPreviewMatches] = useState<Array<{ contentType: string; title: string; path: string; count: number }> | null>(null);
@@ -163,6 +167,47 @@ export function LinksAndRedirectsTab({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+      <TabGuideCard
+        tabTitle="Links, 404s & Redirects"
+        plainSummary="Keeps visitors from ever hitting a dead 'Page Not Found' screen by fixing broken links and forwarding old URLs automatically."
+        accentColor="#2F7ABE"
+        steps={[
+          'Start with "Broken Links, 301s & Media" to fix any dead links inside your articles or pages.',
+          'Check "Live 404 Hit Log" to see real missing URLs visitors tried to open — click "Create Redirect" to send them to the right page.',
+          'Whenever you rename or retire a page, add a 301 rule in "Redirect Manager" so Google rankings transfer smoothly.',
+        ]}
+        useCases={[
+          {
+            title: 'Broken Links & 301s',
+            whenToUse: 'A button or text link inside a page points to a missing page or an old redirected URL.',
+            howItHelps: 'Updates the link directly inside the article in one click and keeps a backup snapshot.',
+            actionLabel: 'View Broken Links',
+            onAction: () => setSubView('broken_internal'),
+          },
+          {
+            title: 'Redirect Manager (301/302)',
+            whenToUse: 'You changed a page URL (e.g. /old-service → /new-service) or shared an old link on LinkedIn/email.',
+            howItHelps: 'Automatically forwards visitors and Google from the old URL to the new destination.',
+            actionLabel: 'Manage Redirects',
+            onAction: () => setSubView('redirects'),
+          },
+          {
+            title: 'Live 404 Hit Log',
+            whenToUse: 'You want to see which missing links real visitors or bots are hitting on envintglobal.com.',
+            howItHelps: 'Lets you turn any real 404 error into a working 301 redirect in seconds.',
+            actionLabel: `Check 404 Log (${open404Count})`,
+            onAction: () => setSubView('not_found'),
+          },
+          {
+            title: 'Orphan Pages',
+            whenToUse: 'A published page has zero other Envint pages linking to it.',
+            howItHelps: 'Shows isolated articles so you can link to them from hub pages and boost their Google visibility.',
+            actionLabel: `View Orphans (${orphanItems.length})`,
+            onAction: () => setSubView('orphans'),
+          },
+        ]}
+      />
+
       {/* Sub-view Switcher */}
       <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
         {(
@@ -210,42 +255,67 @@ export function LinksAndRedirectsTab({
 
       {subView === 'broken_internal' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-          {/* Power Tools Strip: Site-Wide Find & Replace + 1-Click Bypass 301s */}
-          <div style={{ backgroundColor: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '16px 20px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', marginBottom: '12px' }}>
-              <div>
-                <h3 style={{ margin: 0, fontSize: '0.96rem', fontWeight: 800, color: '#0f172a' }}>
-                  Site-Wide Link Rewriter &amp; 301 Bypass
+          {/* Power Tools Strip: Collapsible Site-Wide Find & Replace + 1-Click Bypass 301s */}
+          <div style={{ backgroundColor: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '14px 18px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', marginBottom: rewriterOpen ? '12px' : 0 }}>
+              <div onClick={() => setRewriterOpen((v) => !v)} style={{ cursor: 'pointer', flex: 1, minWidth: '220px' }}>
+                <h3 style={{ margin: 0, fontSize: '0.95rem', fontWeight: 800, color: '#0f172a' }}>
+                  Bulk Find &amp; Replace an Old Link Everywhere
                 </h3>
                 <p style={{ margin: '2px 0 0', fontSize: '0.76rem', color: '#64748b' }}>
-                  Safely rewrites URLs across HTML, JSONB block trees, and navigation—saving automatic page revision snapshots first.
+                  Need to swap one moved URL across all pages &amp; articles at once? Expand to preview &amp; replace safely (backups saved automatically).
                 </p>
               </div>
-              {all301Pairs.length > 0 && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                {all301Pairs.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleBypassAll301}
+                    disabled={bypassBusy}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      padding: '8px 14px',
+                      borderRadius: '8px',
+                      border: 'none',
+                      backgroundColor: '#2F7ABE',
+                      color: '#ffffff',
+                      fontSize: '0.78rem',
+                      fontWeight: 700,
+                      cursor: bypassBusy ? 'wait' : 'pointer',
+                    }}
+                  >
+                    {bypassBusy ? <Loader2 size={14} style={{ animation: 'spin 1s linear infinite' }} /> : <CornerUpRight size={14} />}
+                    <span>Clean Up All {all301Pairs.length} Redirected Links</span>
+                  </button>
+                )}
                 <button
                   type="button"
-                  onClick={handleBypassAll301}
-                  disabled={bypassBusy}
+                  onClick={() => setRewriterOpen((v) => !v)}
+                  aria-expanded={rewriterOpen}
                   style={{
                     display: 'inline-flex',
                     alignItems: 'center',
-                    gap: '6px',
-                    padding: '8px 14px',
+                    gap: '5px',
+                    padding: '7px 11px',
                     borderRadius: '8px',
-                    border: 'none',
-                    backgroundColor: '#2F7ABE',
-                    color: '#ffffff',
-                    fontSize: '0.8rem',
+                    border: '1px solid #cbd5e1',
+                    backgroundColor: '#f8fafc',
+                    color: '#0f172a',
+                    fontSize: '0.76rem',
                     fontWeight: 700,
-                    cursor: bypassBusy ? 'wait' : 'pointer',
+                    cursor: 'pointer',
                   }}
                 >
-                  {bypassBusy ? <Loader2 size={14} style={{ animation: 'spin 1s linear infinite' }} /> : <CornerUpRight size={14} />}
-                  <span>Bypass All {all301Pairs.length} Redirected (301) Links</span>
+                  {rewriterOpen ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                  <span>{rewriterOpen ? 'Collapse' : 'Open Find & Replace'}</span>
                 </button>
-              )}
+              </div>
             </div>
 
+            {rewriterOpen && (
+            <div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr auto', gap: '10px', alignItems: 'center' }}>
               <input
                 type="text"
@@ -301,6 +371,8 @@ export function LinksAndRedirectsTab({
                   </div>
                 )}
               </div>
+            )}
+            </div>
             )}
           </div>
 
