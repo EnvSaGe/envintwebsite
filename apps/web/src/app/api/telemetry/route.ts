@@ -15,26 +15,91 @@ const AI_BOT_PATTERNS: Record<string, string> = {
   'cohere-ai': 'cohere-ai',
 };
 
-// Map referrer hostnames to normalized source names
-function classifyReferrer(referrerUrl: string | null): string {
-  if (!referrerUrl) return 'direct';
-  try {
-    const host = new URL(referrerUrl).hostname.toLowerCase().replace('www.', '');
-    if (host.includes('chatgpt.com') || host.includes('chat.openai.com')) return 'chatgpt';
-    if (host.includes('perplexity.ai')) return 'perplexity';
-    if (host.includes('claude.ai')) return 'claude';
-    if (host.includes('copilot.microsoft.com') || host.includes('bing.com')) return 'copilot';
-    if (host.includes('grok') || host.includes('x.com') || host.includes('twitter.com')) return 'grok';
-    if (host.includes('gemini.google.com')) return 'gemini';
-    if (host.includes('google.')) return 'google';
-    if (host.includes('linkedin.com')) return 'linkedin';
-    if (host.includes('instagram.com') || host.includes('facebook.com')) return 'social';
-    if (host.includes('twitter.com') || host.includes('t.co')) return 'twitter';
-    if (host.includes('envintglobal.com') || host === '') return 'direct';
-    return 'other';
-  } catch {
-    return 'direct';
+// Normalize explicit UTM source values into canonical analytics channels
+function classifyUtmSource(utmSource: string | null | undefined): string | null {
+  if (!utmSource) return null;
+  const s = utmSource.toLowerCase().trim();
+  if (!s) return null;
+  if (s === 'linkedin' || s === 'li' || s === 'lnkd' || s.includes('linkedin')) return 'linkedin';
+  if (s.includes('chatgpt') || s.includes('openai')) return 'chatgpt';
+  if (s.includes('perplexity')) return 'perplexity';
+  if (s.includes('claude') || s.includes('anthropic')) return 'claude';
+  if (s.includes('copilot') || s.includes('bing')) return 'copilot';
+  if (s.includes('gemini')) return 'gemini';
+  if (s.includes('grok')) return 'grok';
+  if (s.includes('google')) return 'google';
+  if (s === 'twitter' || s === 'x' || s === 't.co') return 'twitter';
+  if (s.includes('instagram') || s.includes('facebook') || s.includes('whatsapp') || s === 'social') return 'social';
+  if (s.includes('email') || s.includes('newsletter') || s.includes('mail')) return 'newsletter';
+  return null;
+}
+
+// Map referrer hostnames + UTM source + LinkedIn in-app browser UA to normalized source names
+function classifyReferrer(
+  referrerUrl: string | null,
+  utmSource?: string | null,
+  userAgent?: string | null,
+): string {
+  // 1. Explicit UTM source wins (reliable even when mobile apps strip HTTP referrers)
+  const fromUtm = classifyUtmSource(utmSource);
+  if (fromUtm) return fromUtm;
+
+  // 2. Check HTTP referrer hostname (including lnkd.in LinkedIn shortener & licdn.com)
+  if (referrerUrl) {
+    try {
+      const host = new URL(referrerUrl).hostname.toLowerCase().replace(/^www\./, '');
+      if (host.includes('chatgpt.com') || host.includes('chat.openai.com')) return 'chatgpt';
+      if (host.includes('perplexity.ai')) return 'perplexity';
+      if (host.includes('claude.ai')) return 'claude';
+      if (host.includes('copilot.microsoft.com') || host.includes('bing.com')) return 'copilot';
+      if (host.includes('grok')) return 'grok';
+      if (host.includes('gemini.google.com')) return 'gemini';
+      if (host.includes('google.')) return 'google';
+      if (host === 'lnkd.in' || host.endsWith('.lnkd.in') || host.includes('linkedin.com') || host.includes('licdn.com')) {
+        return 'linkedin';
+      }
+      if (host.includes('instagram.com') || host.includes('facebook.com') || host.includes('fb.com')) return 'social';
+      if (host.includes('twitter.com') || host === 'x.com' || host.endsWith('.x.com') || host === 't.co') return 'twitter';
+      if (host.includes('envintglobal.com') || host === '') return 'direct';
+      return 'other';
+    } catch {
+      // fall through to UA check
+    }
   }
+
+  // 3. LinkedIn iOS / Android in-app webview often strips document.referrer
+  if (userAgent && /LinkedInApp/i.test(userAgent)) {
+    return 'linkedin';
+  }
+
+  return 'direct';
+}
+
+function buildStoredReferrerUrl(
+  referrerUrl: string | null,
+  utmSource: string | null,
+  utmMedium: string | null,
+  utmCampaign: string | null,
+): string | null {
+  const cleanCamp = utmCampaign?.replace(/[^a-zA-Z0-9._-]/g, '-').slice(0, 100) || '';
+  const cleanSrc = utmSource?.replace(/[^a-zA-Z0-9._-]/g, '-').slice(0, 48) || '';
+  const cleanMed = utmMedium?.replace(/[^a-zA-Z0-9._-]/g, '-').slice(0, 48) || '';
+
+  if (cleanCamp || cleanSrc) {
+    // Preserve campaign metadata inside existing referrer_url column (zero DB migration needed)
+    const parts = [
+      cleanSrc ? `utm_source=${encodeURIComponent(cleanSrc)}` : '',
+      cleanMed ? `utm_medium=${encodeURIComponent(cleanMed)}` : '',
+      cleanCamp ? `utm_campaign=${encodeURIComponent(cleanCamp)}` : '',
+    ].filter(Boolean);
+    const qs = parts.join('&');
+    if (referrerUrl && /^https?:\/\//i.test(referrerUrl)) {
+      const sep = referrerUrl.includes('?') ? '&' : '?';
+      return `${referrerUrl}${sep}${qs}`.slice(0, 1000);
+    }
+    return `utm://${cleanSrc || 'campaign'}/${cleanCamp || 'direct'}?${qs}`.slice(0, 1000);
+  }
+  return referrerUrl;
 }
 
 function detectDevice(ua: string): 'mobile' | 'tablet' | 'desktop' | 'bot' {
@@ -146,16 +211,27 @@ export async function POST(req: NextRequest) {
       return rateLimitExceededResponse(rate.resetSeconds);
     }
 
-    const body = (await req.json()) as { path?: string; title?: string; referrer?: string };
+    const body = (await req.json()) as {
+      path?: string;
+      title?: string;
+      referrer?: string | null;
+      utmSource?: string | null;
+      utmMedium?: string | null;
+      utmCampaign?: string | null;
+    };
     const path = sanitizeTelemetryPath(body?.path);
     const pageTitle = typeof body?.title === 'string' ? body.title.slice(0, 255) : null;
-    const referrerUrl = typeof body?.referrer === 'string' ? body.referrer.slice(0, 1000) : null;
+    const rawReferrerUrl = typeof body?.referrer === 'string' ? body.referrer.slice(0, 1000) : null;
+    const utmSource = typeof body?.utmSource === 'string' ? body.utmSource.trim().slice(0, 64) : null;
+    const utmMedium = typeof body?.utmMedium === 'string' ? body.utmMedium.trim().slice(0, 64) : null;
+    const utmCampaign = typeof body?.utmCampaign === 'string' ? body.utmCampaign.trim().slice(0, 120) : null;
 
     const ua = (req.headers.get('user-agent') || '').slice(0, 500);
     const { country, city } = extractGeo(req);
 
     const visitorHash = buildVisitorHash(ip, ua);
-    const referrerSource = classifyReferrer(referrerUrl);
+    const referrerSource = classifyReferrer(rawReferrerUrl, utmSource, ua);
+    const referrerUrl = buildStoredReferrerUrl(rawReferrerUrl, utmSource, utmMedium, utmCampaign);
     const deviceType = detectDevice(ua);
     const botAgent = detectBotAgent(ua);
 

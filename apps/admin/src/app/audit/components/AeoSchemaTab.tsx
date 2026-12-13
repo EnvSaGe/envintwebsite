@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Sparkles,
   Plus,
@@ -20,15 +20,31 @@ import type { AeoFaqItem, OrganizationSchemaConfig } from '@envint/shared';
 import type { AuditedContentItem } from '@/lib/audit/types';
 import { saveItemAeoAndSchema, saveOrganizationSchemaConfig } from '../aeo-geo-actions';
 import { TabGuideCard } from './TabGuideCard';
+import { FieldLabelWithHelp, InfoTooltip } from './FieldTooltip';
+import { FIELD_HELP, explainSchemaMessage } from './audit-help-copy';
+
+type AeoListFilter = 'ALL' | 'ISSUES' | 'NO_AEO' | 'VALID';
+
+function shortReasonBadge(rawText: string): string {
+  const t = rawText.toLowerCase();
+  if (t.includes('no faqpage')) return 'Needs FAQs';
+  if (t.includes('falls back to organization')) return 'Needs named author';
+  if (t.includes('image')) return 'Missing cover image';
+  if (t.includes('description')) return 'Missing description';
+  if (t.includes('datepublished')) return 'Missing date';
+  if (t.includes('sameas')) return 'Missing LinkedIn';
+  return rawText.slice(0, 32);
+}
 
 interface AeoSchemaTabProps {
   items: AuditedContentItem[];
   orgSchema: OrganizationSchemaConfig;
+  focusedItemId?: string | null;
   onRefreshAudit: (toastMsg: string) => void;
   onOrgSaved: (next: OrganizationSchemaConfig) => void;
 }
 
-export function AeoSchemaTab({ items, orgSchema, onRefreshAudit, onOrgSaved }: AeoSchemaTabProps) {
+export function AeoSchemaTab({ items, orgSchema, focusedItemId, onRefreshAudit, onOrgSaved }: AeoSchemaTabProps) {
   const editableItems = useMemo(
     () => items.filter((i) => i.contentType === 'page' || i.contentType === 'insight' || i.contentType === 'case-study'),
     [items],
@@ -43,6 +59,7 @@ export function AeoSchemaTab({ items, orgSchema, onRefreshAudit, onOrgSaved }: A
   const [mentionsText, setMentionsText] = useState((selectedItem?.schemaOverrides?.mentions || []).join(', '));
   const [sameAsText, setSameAsText] = useState((selectedItem?.schemaOverrides?.sameAs || []).join(', '));
   const [search, setSearch] = useState('');
+  const [listFilter, setListFilter] = useState<AeoListFilter>('ALL');
 
   const [aiBusy, setAiBusy] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -66,12 +83,36 @@ export function AeoSchemaTab({ items, orgSchema, onRefreshAudit, onOrgSaved }: A
     setError(null);
   };
 
+  // Auto-select exact page when jumped here from another tab (e.g. GEO Priority Fixes)
+  useEffect(() => {
+    if (!focusedItemId) return;
+    const match = editableItems.find((i) => i.id === focusedItemId);
+    if (match) {
+      setSelectedId(match.id);
+      setAeoSummary(match.aeoSummary || '');
+      setFaqs(match.aeoFaqs || []);
+      setSchemaType(match.schemaOverrides?.schemaType || '');
+      setAboutText((match.schemaOverrides?.about || []).join(', '));
+      setMentionsText((match.schemaOverrides?.mentions || []).join(', '));
+      setSameAsText((match.schemaOverrides?.sameAs || []).join(', '));
+      setError(null);
+    }
+  }, [focusedItemId, editableItems]);
+
   const filteredList = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return editableItems.filter(
-      (i) => !q || i.title.toLowerCase().includes(q) || i.path.toLowerCase().includes(q),
-    );
-  }, [editableItems, search]);
+    return editableItems.filter((i) => {
+      if (listFilter === 'ISSUES' && i.schemaValidation.status === 'pass') return false;
+      if (listFilter === 'NO_AEO' && i.aeoFaqs.length > 0 && Boolean(i.aeoSummary.trim())) return false;
+      if (listFilter === 'VALID' && i.schemaValidation.status !== 'pass') return false;
+      return !q || i.title.toLowerCase().includes(q) || i.path.toLowerCase().includes(q);
+    });
+  }, [editableItems, search, listFilter]);
+
+  const warningErrorCount = useMemo(
+    () => editableItems.filter((i) => i.schemaValidation.status !== 'pass').length,
+    [editableItems],
+  );
 
   const handleAiGenerateAeo = async () => {
     if (!selectedItem) return;
@@ -210,7 +251,7 @@ export function AeoSchemaTab({ items, orgSchema, onRefreshAudit, onOrgSaved }: A
         {orgOpen && (
           <div style={{ marginTop: '14px', paddingTop: '14px', borderTop: '1px solid #e2e8f0', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '12px' }}>
             <div>
-              <label style={{ display: 'block', fontSize: '0.73rem', fontWeight: 700, color: '#475569', marginBottom: '4px' }}>Legal Name</label>
+              <FieldLabelWithHelp label="Legal Name" help={FIELD_HELP.orgLegalName} />
               <input
                 type="text"
                 value={orgDraft.legalName}
@@ -219,7 +260,10 @@ export function AeoSchemaTab({ items, orgSchema, onRefreshAudit, onOrgSaved }: A
               />
             </div>
             <div>
-              <label style={{ display: 'block', fontSize: '0.73rem', fontWeight: 700, color: '#475569', marginBottom: '4px' }}>Contact Email</label>
+              <FieldLabelWithHelp
+                label="Contact Email"
+                help={{ title: 'Primary Organization Email', whatItIs: 'Official contact email displayed in Envint’s Google Knowledge Graph entity.' }}
+              />
               <input
                 type="email"
                 value={orgDraft.email}
@@ -228,7 +272,10 @@ export function AeoSchemaTab({ items, orgSchema, onRefreshAudit, onOrgSaved }: A
               />
             </div>
             <div>
-              <label style={{ display: 'block', fontSize: '0.73rem', fontWeight: 700, color: '#475569', marginBottom: '4px' }}>Logo URL</label>
+              <FieldLabelWithHelp
+                label="Logo URL"
+                help={{ title: 'Official Brand Logo URL', whatItIs: 'Direct image link to Envint’s official logo shown next to your company name in search & knowledge panels.' }}
+              />
               <input
                 type="text"
                 value={orgDraft.logoUrl}
@@ -237,7 +284,10 @@ export function AeoSchemaTab({ items, orgSchema, onRefreshAudit, onOrgSaved }: A
               />
             </div>
             <div style={{ gridColumn: '1 / -1' }}>
-              <label style={{ display: 'block', fontSize: '0.73rem', fontWeight: 700, color: '#475569', marginBottom: '4px' }}>Organization Description</label>
+              <FieldLabelWithHelp
+                label="Organization Description"
+                help={{ title: 'Official Company Summary', whatItIs: 'Short 1–2 sentence official description Google & AI assistants use to summarize what Envint does.' }}
+              />
               <textarea
                 rows={2}
                 value={orgDraft.description}
@@ -246,7 +296,7 @@ export function AeoSchemaTab({ items, orgSchema, onRefreshAudit, onOrgSaved }: A
               />
             </div>
             <div>
-              <label style={{ display: 'block', fontSize: '0.73rem', fontWeight: 700, color: '#475569', marginBottom: '4px' }}>Social sameAs URLs (one per line)</label>
+              <FieldLabelWithHelp label="Social sameAs URLs (one per line)" help={FIELD_HELP.orgSameAs} />
               <textarea
                 rows={2}
                 value={orgDraft.sameAs.join('\n')}
@@ -255,7 +305,7 @@ export function AeoSchemaTab({ items, orgSchema, onRefreshAudit, onOrgSaved }: A
               />
             </div>
             <div>
-              <label style={{ display: 'block', fontSize: '0.73rem', fontWeight: 700, color: '#475569', marginBottom: '4px' }}>Office Locations (comma-separated)</label>
+              <FieldLabelWithHelp label="Office Locations (comma-separated)" help={FIELD_HELP.orgOffices} align="right" />
               <input
                 type="text"
                 value={orgDraft.officeLocations.join(', ')}
@@ -280,8 +330,8 @@ export function AeoSchemaTab({ items, orgSchema, onRefreshAudit, onOrgSaved }: A
       {/* Main Split Studio: Page Selector Left + AEO/FAQ Builder & JSON-LD Inspector Right */}
       <div style={{ display: 'grid', gridTemplateColumns: 'minmax(260px, 340px) minmax(0, 1fr)', gap: '16px', alignItems: 'start' }}>
         {/* Left List */}
-        <div style={{ backgroundColor: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '12px', overflow: 'hidden' }}>
-          <div style={{ padding: '12px', borderBottom: '1px solid #e2e8f0' }}>
+        <div style={{ backgroundColor: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '12px', overflow: 'visible' }}>
+          <div style={{ padding: '12px', borderBottom: '1px solid #e2e8f0', display: 'flex', flexDirection: 'column', gap: '8px' }}>
             <input
               type="search"
               value={search}
@@ -289,21 +339,122 @@ export function AeoSchemaTab({ items, orgSchema, onRefreshAudit, onOrgSaved }: A
               placeholder="Filter pages, insights, case studies..."
               style={{ width: '100%', padding: '7px 10px', borderRadius: '7px', border: '1px solid #cbd5e1', fontSize: '0.8rem' }}
             />
+
+            {/* Quick Status Filter Pills */}
+            <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
+              {(
+                [
+                  { id: 'ALL', label: `All (${editableItems.length})` },
+                  { id: 'ISSUES', label: `Warnings (${warningErrorCount})` },
+                  { id: 'NO_AEO', label: 'Needs AI Answer' },
+                  { id: 'VALID', label: 'Schema OK' },
+                ] as Array<{ id: AeoListFilter; label: string }>
+              ).map((f) => {
+                const active = listFilter === f.id;
+                return (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => setListFilter(f.id)}
+                    style={{
+                      padding: '3px 8px',
+                      borderRadius: '999px',
+                      border: active ? '1px solid #004E35' : '1px solid #e2e8f0',
+                      backgroundColor: active ? '#ecfdf5' : '#f8fafc',
+                      color: active ? '#065f46' : '#475569',
+                      fontSize: '0.69rem',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {f.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Crystal-Clear Icon Legend so users know what Green Tick vs Warning Triangle means */}
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', flexWrap: 'wrap', padding: '6px 8px', borderRadius: '7px', backgroundColor: '#f8fafc', border: '1px solid #f1f5f9', fontSize: '0.68rem', color: '#475569' }}>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                <CheckCircle2 size={12} color="#16a34a" />
+                <span>Schema Valid</span>
+                <InfoTooltip
+                  size={11}
+                  help={{
+                    title: 'Green Checkmark = Valid Technical Schema',
+                    whatItIs: 'Google structured data (like Article, WebPage, Breadcrumbs) has zero errors. Note: A page can have a green technical tick and still benefit from adding a Quick Answer & FAQs for ChatGPT / AI Overviews!',
+                  }}
+                />
+              </span>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                <AlertTriangle size={12} color="#d97706" />
+                <span>Warning</span>
+                <InfoTooltip
+                  size={11}
+                  align="center"
+                  help={{
+                    title: 'Amber Triangle = Recommended Fix',
+                    whatItIs: 'The page works live, but is missing a recommended signal (for example: no FAQs on a core service page, generic "Envint" author, or missing description). Click the page to see the exact reason.',
+                  }}
+                />
+              </span>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                <AlertCircle size={12} color="#dc2626" />
+                <span>Error</span>
+                <InfoTooltip
+                  size={11}
+                  align="right"
+                  help={{
+                    title: 'Red Circle = Required Field Missing',
+                    whatItIs: 'Missing a required Google structured data field (such as an article cover image). Click the page to see the exact fix.',
+                  }}
+                />
+              </span>
+            </div>
           </div>
+
           <div style={{ maxHeight: '680px', overflowY: 'auto' }}>
             {filteredList.map((item) => {
               const active = selectedItem?.id === item.id;
               const faqCount = item.aeoFaqs.length;
+              const firstMsg = item.schemaValidation.messages[0];
+              const tooltipHelp =
+                item.schemaValidation.status === 'pass'
+                  ? {
+                      title: 'Schema Valid (No Technical Errors)',
+                      whatItIs: `Google structured data (${item.schemaValidation.types.join(', ')}) passed all checks.`,
+                      whenToUse:
+                        faqCount === 0 || !item.aeoSummary
+                          ? 'Optional AI boost: Add a Quick Answer & FAQs on the right so Google AI Overviews & ChatGPT cite this page.'
+                          : 'Both technical schema and AI Answer content are complete!',
+                    }
+                  : {
+                      title:
+                        item.schemaValidation.status === 'error'
+                          ? `Schema Error (${item.schemaValidation.messages.length})`
+                          : `Schema Warning (${item.schemaValidation.messages.length})`,
+                      whatItIs: item.schemaValidation.messages
+                        .map((m) => explainSchemaMessage(m.text).plain)
+                        .join(' • '),
+                      whenToUse: firstMsg ? explainSchemaMessage(firstMsg.text).fix : 'Select this page to review details.',
+                    };
+
               return (
-                <button
+                <div
                   key={item.id}
-                  type="button"
                   onClick={() => selectItem(item)}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      selectItem(item);
+                    }
+                  }}
                   style={{
                     width: '100%',
                     textAlign: 'left',
                     padding: '11px 14px',
-                    border: 'none',
                     borderBottom: '1px solid #f1f5f9',
                     backgroundColor: active ? '#ecfdf5' : '#ffffff',
                     cursor: 'pointer',
@@ -313,19 +464,41 @@ export function AeoSchemaTab({ items, orgSchema, onRefreshAudit, onOrgSaved }: A
                     <span style={{ fontWeight: 700, fontSize: '0.82rem', color: active ? '#065f46' : '#0f172a', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                       {item.title}
                     </span>
-                    {item.schemaValidation.status === 'error' ? (
-                      <AlertCircle size={13} color="#dc2626" />
-                    ) : item.schemaValidation.status === 'warning' ? (
-                      <AlertTriangle size={13} color="#d97706" />
-                    ) : (
-                      <CheckCircle2 size={13} color="#16a34a" />
-                    )}
+                    <InfoTooltip help={tooltipHelp} align="right">
+                      {item.schemaValidation.status === 'error' ? (
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', fontSize: '0.66rem', fontWeight: 700, color: '#dc2626', backgroundColor: '#fef2f2', border: '1px solid #fecaca', padding: '1px 6px', borderRadius: '999px' }}>
+                          <AlertCircle size={11} />
+                          <span>Error</span>
+                        </span>
+                      ) : item.schemaValidation.status === 'warning' ? (
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', fontSize: '0.66rem', fontWeight: 700, color: '#b45309', backgroundColor: '#fffbeb', border: '1px solid #fde68a', padding: '1px 6px', borderRadius: '999px' }}>
+                          <AlertTriangle size={11} />
+                          <span>Warn</span>
+                        </span>
+                      ) : (
+                        <CheckCircle2 size={14} color="#16a34a" />
+                      )}
+                    </InfoTooltip>
                   </div>
-                  <div style={{ fontSize: '0.71rem', color: '#64748b', marginTop: '3px', display: 'flex', justifyContent: 'space-between' }}>
-                    <span>{item.path}</span>
-                    <span>{faqCount} FAQ{faqCount === 1 ? '' : 's'} · {item.aeoSummary ? 'Answer ✓' : 'No Answer'}</span>
+                  <div style={{ fontSize: '0.71rem', color: '#64748b', marginTop: '3px', display: 'flex', justifyContent: 'space-between', gap: '6px' }}>
+                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.path}</span>
+                    <span style={{ flexShrink: 0 }}>{faqCount} FAQ{faqCount === 1 ? '' : 's'} · {item.aeoSummary ? 'Answer ✓' : 'No Answer'}</span>
                   </div>
-                </button>
+                  {firstMsg && (
+                    <div
+                      style={{
+                        marginTop: '4px',
+                        fontSize: '0.69rem',
+                        fontWeight: 600,
+                        color: firstMsg.severity === 'error' ? '#b91c1c' : '#b45309',
+                      }}
+                    >
+                      {firstMsg.severity === 'error' ? '✕ ' : '⚠ '}
+                      {shortReasonBadge(firstMsg.text)}
+                      {item.schemaValidation.messages.length > 1 ? ` (+${item.schemaValidation.messages.length - 1} more)` : ''}
+                    </div>
+                  )}
+                </div>
               );
             })}
           </div>
@@ -339,8 +512,19 @@ export function AeoSchemaTab({ items, orgSchema, onRefreshAudit, onOrgSaved }: A
                 <div>
                   <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 800, color: '#0f172a' }}>{selectedItem.title}</h3>
                   <code style={{ fontSize: '0.75rem', color: '#64748b' }}>{selectedItem.path}</code>
-                  <div style={{ fontSize: '0.74rem', color: '#475569', marginTop: '4px' }}>
-                    Question Headings: <strong>{selectedItem.questionHeadingCount}</strong> · Lists/Tables: <strong>{selectedItem.listOrTableCount}</strong> · Detected Schemas: <strong>{selectedItem.schemaValidation.types.join(', ')}</strong>
+                  <div style={{ fontSize: '0.74rem', color: '#475569', marginTop: '5px', display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                    <span style={{ display: 'inline-flex', alignItems: 'center' }}>
+                      Question Headings: <strong style={{ marginLeft: '3px' }}>{selectedItem.questionHeadingCount}</strong>
+                      <InfoTooltip help={FIELD_HELP.questionHeadingsMetric} size={11} />
+                    </span>
+                    <span style={{ display: 'inline-flex', alignItems: 'center' }}>
+                      Lists/Tables: <strong style={{ marginLeft: '3px' }}>{selectedItem.listOrTableCount}</strong>
+                      <InfoTooltip help={FIELD_HELP.listsTablesMetric} size={11} />
+                    </span>
+                    <span style={{ display: 'inline-flex', alignItems: 'center' }}>
+                      Detected Schemas: <strong style={{ marginLeft: '3px' }}>{selectedItem.schemaValidation.types.join(', ')}</strong>
+                      <InfoTooltip help={FIELD_HELP.detectedSchemasMetric} size={11} align="right" />
+                    </span>
                   </div>
                 </div>
                 <button
@@ -372,16 +556,93 @@ export function AeoSchemaTab({ items, orgSchema, onRefreshAudit, onOrgSaved }: A
                 </div>
               )}
 
+              {/* Crystal-Clear Status Explanation Banner (Explains WHY this page has a Green Tick, Warning, or Error!) */}
+              {selectedItem.schemaValidation.messages.length > 0 ? (
+                <div
+                  style={{
+                    padding: '12px 14px',
+                    borderRadius: '10px',
+                    backgroundColor: selectedItem.schemaValidation.status === 'error' ? '#fef2f2' : '#fffbeb',
+                    border: `1px solid ${selectedItem.schemaValidation.status === 'error' ? '#fecaca' : '#fde68a'}`,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '7px',
+                  }}
+                >
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '7px',
+                      fontSize: '0.8rem',
+                      fontWeight: 800,
+                      color: selectedItem.schemaValidation.status === 'error' ? '#991b1b' : '#92400e',
+                    }}
+                  >
+                    {selectedItem.schemaValidation.status === 'error' ? (
+                      <AlertCircle size={15} color="#dc2626" />
+                    ) : (
+                      <AlertTriangle size={15} color="#d97706" />
+                    )}
+                    <span>
+                      Why this page shows {selectedItem.schemaValidation.status === 'error' ? 'an Error' : 'a Warning'} ({selectedItem.schemaValidation.messages.length})
+                    </span>
+                  </div>
+                  {selectedItem.schemaValidation.messages.map((m, idx) => {
+                    const explained = explainSchemaMessage(m.text);
+                    return (
+                      <div key={idx} style={{ fontSize: '0.77rem', color: '#334155', lineHeight: 1.45, paddingLeft: '22px' }}>
+                        <div>
+                          <strong style={{ color: m.severity === 'error' ? '#b91c1c' : '#92400e' }}>
+                            {explained.plain}
+                          </strong>
+                        </div>
+                        <div style={{ fontSize: '0.73rem', color: '#475569', marginTop: '1px' }}>
+                          <strong>How to fix:</strong> {explained.fix}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div
+                  style={{
+                    padding: '11px 14px',
+                    borderRadius: '10px',
+                    backgroundColor: '#f0fdf4',
+                    border: '1px solid #bbf7d0',
+                    display: 'flex',
+                    alignItems: 'flex-start',
+                    gap: '9px',
+                    fontSize: '0.78rem',
+                    color: '#14532d',
+                    lineHeight: 1.45,
+                  }}
+                >
+                  <CheckCircle2 size={16} color="#16a34a" style={{ flexShrink: 0, marginTop: '1px' }} />
+                  <div>
+                    <strong>Why this page shows a Green Checkmark:</strong> Its technical Google structured data (<code>{selectedItem.schemaValidation.types.join(', ')}</code>) is 100% valid with zero errors.
+                    {(!selectedItem.aeoSummary || selectedItem.aeoFaqs.length === 0) && (
+                      <div style={{ color: '#166534', marginTop: '2px' }}>
+                        <strong>Optional AI Boost:</strong> You can still click <strong>AI Generate Quick Answer &amp; FAQs</strong> above so ChatGPT, Perplexity &amp; Google AI Overviews quote this page directly.
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
               {/* Direct-Answer Quick Summary */}
               <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}>
-                  <label style={{ fontSize: '0.8rem', fontWeight: 700, color: '#0f172a' }}>
-                    AEO Quick Answer Summary (used by Answer Engines &amp; llms-full.txt)
-                  </label>
-                  <span style={{ fontSize: '0.73rem', fontWeight: 700, color: summaryWords >= 35 && summaryWords <= 65 ? '#15803d' : '#d97706' }}>
-                    {summaryWords} words (target 40–60)
-                  </span>
-                </div>
+                <FieldLabelWithHelp
+                  label="AEO Quick Answer Summary"
+                  help={FIELD_HELP.aeoSummary}
+                  subHint="Short 40–60 word executive answer quoted directly by Google AI Overviews, ChatGPT & /llms-full.txt."
+                  rightSlot={
+                    <span style={{ fontSize: '0.73rem', fontWeight: 700, color: summaryWords >= 35 && summaryWords <= 65 ? '#15803d' : '#d97706' }}>
+                      {summaryWords} words (target 40–60)
+                    </span>
+                  }
+                />
                 <textarea
                   rows={3}
                   value={aeoSummary}
@@ -393,18 +654,20 @@ export function AeoSchemaTab({ items, orgSchema, onRefreshAudit, onOrgSaved }: A
 
               {/* FAQPage Builder */}
               <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                  <label style={{ fontSize: '0.8rem', fontWeight: 700, color: '#0f172a' }}>
-                    Page FAQs ({faqs.length}) — Auto-injected as valid <code>FAQPage</code> JSON-LD
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => setFaqs((prev) => [...prev, { question: '', answer: '' }])}
-                    style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '5px 10px', borderRadius: '7px', border: '1px solid #cbd5e1', backgroundColor: '#f8fafc', fontSize: '0.75rem', fontWeight: 700, cursor: 'pointer' }}
-                  >
-                    <Plus size={12} /> Add FAQ
-                  </button>
-                </div>
+                <FieldLabelWithHelp
+                  label={`Page FAQs (${faqs.length})`}
+                  help={FIELD_HELP.aeoFaqs}
+                  subHint="Client questions & answers automatically injected as Google-approved FAQPage structured data."
+                  rightSlot={
+                    <button
+                      type="button"
+                      onClick={() => setFaqs((prev) => [...prev, { question: '', answer: '' }])}
+                      style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '5px 10px', borderRadius: '7px', border: '1px solid #cbd5e1', backgroundColor: '#f8fafc', fontSize: '0.75rem', fontWeight: 700, cursor: 'pointer' }}
+                    >
+                      <Plus size={12} /> Add FAQ
+                    </button>
+                  }
+                />
 
                 {faqs.length === 0 ? (
                   <div style={{ padding: '16px', borderRadius: '8px', border: '1px dashed #cbd5e1', color: '#64748b', fontSize: '0.8rem', textAlign: 'center' }}>
@@ -447,55 +710,77 @@ export function AeoSchemaTab({ items, orgSchema, onRefreshAudit, onOrgSaved }: A
                 )}
               </div>
 
-              {/* Schema Overrides */}
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '10px', paddingTop: '10px', borderTop: '1px solid #f1f5f9' }}>
-                <div>
-                  <label style={{ display: 'block', fontSize: '0.73rem', fontWeight: 700, color: '#475569', marginBottom: '4px' }}>
-                    Schema @type Override (optional)
-                  </label>
-                  <input
-                    type="text"
-                    value={schemaType}
-                    onChange={(e) => setSchemaType(e.target.value)}
-                    placeholder="e.g. Article, TechArticle, Service"
-                    style={{ width: '100%', padding: '7px 9px', borderRadius: '7px', border: '1px solid #cbd5e1', fontSize: '0.8rem' }}
-                  />
+              {/* Optional Advanced Schema Overrides — Every Field Explained With Interactive Tooltips */}
+              <div style={{ padding: '14px 16px', borderRadius: '10px', backgroundColor: '#f8fafc', border: '1px solid #e2e8f0' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '6px', marginBottom: '12px' }}>
+                  <div>
+                    <div style={{ fontSize: '0.8rem', fontWeight: 800, color: '#0f172a' }}>
+                      Optional Advanced Schema Tags <span style={{ fontWeight: 600, color: '#15803d', fontSize: '0.72rem' }}>(100% safe to leave blank)</span>
+                    </div>
+                    <div style={{ fontSize: '0.72rem', color: '#64748b', marginTop: '2px' }}>
+                      Extra behind-the-scenes context for Google &amp; AI. Hover or click any <strong>?</strong> icon for plain-English guidance and examples.
+                    </div>
+                  </div>
                 </div>
-                <div>
-                  <label style={{ display: 'block', fontSize: '0.73rem', fontWeight: 700, color: '#475569', marginBottom: '4px' }}>
-                    Schema `about` Topics (comma-separated)
-                  </label>
-                  <input
-                    type="text"
-                    value={aboutText}
-                    onChange={(e) => setAboutText(e.target.value)}
-                    placeholder="BRSR Core, ESG Due Diligence, SBTi"
-                    style={{ width: '100%', padding: '7px 9px', borderRadius: '7px', border: '1px solid #cbd5e1', fontSize: '0.8rem' }}
-                  />
-                </div>
-                <div>
-                  <label style={{ display: 'block', fontSize: '0.73rem', fontWeight: 700, color: '#475569', marginBottom: '4px' }}>
-                    Schema `mentions` Entities
-                  </label>
-                  <input
-                    type="text"
-                    value={mentionsText}
-                    onChange={(e) => setMentionsText(e.target.value)}
-                    placeholder="SEBI, GHG Protocol, IFC"
-                    style={{ width: '100%', padding: '7px 9px', borderRadius: '7px', border: '1px solid #cbd5e1', fontSize: '0.8rem' }}
-                  />
-                </div>
-                <div>
-                  <label style={{ display: 'block', fontSize: '0.73rem', fontWeight: 700, color: '#475569', marginBottom: '4px' }}>
-                    Schema `sameAs` URLs
-                  </label>
-                  <input
-                    type="text"
-                    value={sameAsText}
-                    onChange={(e) => setSameAsText(e.target.value)}
-                    placeholder="https://en.wikipedia.org/..."
-                    style={{ width: '100%', padding: '7px 9px', borderRadius: '7px', border: '1px solid #cbd5e1', fontSize: '0.8rem' }}
-                  />
+
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', gap: '12px' }}>
+                  <div>
+                    <FieldLabelWithHelp
+                      label="Page Type Override"
+                      help={FIELD_HELP.schemaTypeOverride}
+                      subHint="Leave blank for automatic default (Article / Service / AboutPage)."
+                    />
+                    <input
+                      type="text"
+                      value={schemaType}
+                      onChange={(e) => setSchemaType(e.target.value)}
+                      placeholder="e.g. Article, TechArticle, Service"
+                      style={{ width: '100%', padding: '7px 9px', borderRadius: '7px', border: '1px solid #cbd5e1', backgroundColor: '#ffffff', fontSize: '0.8rem' }}
+                    />
+                  </div>
+                  <div>
+                    <FieldLabelWithHelp
+                      label="Main Topics (about)"
+                      help={FIELD_HELP.schemaAbout}
+                      subHint="2–4 main ESG subjects this page teaches (comma-separated)."
+                    />
+                    <input
+                      type="text"
+                      value={aboutText}
+                      onChange={(e) => setAboutText(e.target.value)}
+                      placeholder="BRSR Core, ESG Due Diligence, SBTi"
+                      style={{ width: '100%', padding: '7px 9px', borderRadius: '7px', border: '1px solid #cbd5e1', backgroundColor: '#ffffff', fontSize: '0.8rem' }}
+                    />
+                  </div>
+                  <div>
+                    <FieldLabelWithHelp
+                      label="Frameworks / Regulators (mentions)"
+                      help={FIELD_HELP.schemaMentions}
+                      subHint="External standards or bodies referenced inside the text."
+                    />
+                    <input
+                      type="text"
+                      value={mentionsText}
+                      onChange={(e) => setMentionsText(e.target.value)}
+                      placeholder="SEBI, GHG Protocol, IFC"
+                      style={{ width: '100%', padding: '7px 9px', borderRadius: '7px', border: '1px solid #cbd5e1', backgroundColor: '#ffffff', fontSize: '0.8rem' }}
+                    />
+                  </div>
+                  <div>
+                    <FieldLabelWithHelp
+                      label="Reference URLs (sameAs)"
+                      help={FIELD_HELP.schemaSameAs}
+                      align="right"
+                      subHint="Wikipedia or official standard URLs (only for glossary/entity pages)."
+                    />
+                    <input
+                      type="text"
+                      value={sameAsText}
+                      onChange={(e) => setSameAsText(e.target.value)}
+                      placeholder="https://en.wikipedia.org/..."
+                      style={{ width: '100%', padding: '7px 9px', borderRadius: '7px', border: '1px solid #cbd5e1', backgroundColor: '#ffffff', fontSize: '0.8rem' }}
+                    />
+                  </div>
                 </div>
               </div>
 

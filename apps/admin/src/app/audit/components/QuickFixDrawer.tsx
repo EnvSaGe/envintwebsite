@@ -16,6 +16,8 @@ import {
 import { MediaPickerModal } from '@/components/MediaPickerModal';
 import { saveInlineSeoFix, type AuditReferenceCatalog } from '../actions';
 import type { AuditedContentItem } from '@/lib/audit/types';
+import { FieldLabelWithHelp, InfoTooltip } from './FieldTooltip';
+import { FIELD_HELP } from './audit-help-copy';
 
 interface QuickFixDrawerProps {
   item: AuditedContentItem | null;
@@ -359,18 +361,21 @@ export function QuickFixDrawer({ item, catalog, onClose, onSaved }: QuickFixDraw
 
           {/* SEO Title */}
           <div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '5px' }}>
-              <label style={{ fontSize: '0.8rem', fontWeight: 700, color: '#0f172a' }}>SEO Title</label>
-              <span
-                style={{
-                  fontSize: '0.74rem',
-                  fontWeight: 700,
-                  color: titleLen >= 30 && titleLen <= 60 ? '#15803d' : titleLen > 60 ? '#dc2626' : '#d97706',
-                }}
-              >
-                {titleLen} / 60 chars
-              </span>
-            </div>
+            <FieldLabelWithHelp
+              label="Google Search Title (SEO Title)"
+              help={FIELD_HELP.seoTitle}
+              rightSlot={
+                <span
+                  style={{
+                    fontSize: '0.74rem',
+                    fontWeight: 700,
+                    color: titleLen >= 30 && titleLen <= 60 ? '#15803d' : titleLen > 60 ? '#dc2626' : '#d97706',
+                  }}
+                >
+                  {titleLen} / 60 chars
+                </span>
+              }
+            />
             <input
               type="text"
               value={seoTitle}
@@ -382,18 +387,21 @@ export function QuickFixDrawer({ item, catalog, onClose, onSaved }: QuickFixDraw
 
           {/* SEO Meta Description */}
           <div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '5px' }}>
-              <label style={{ fontSize: '0.8rem', fontWeight: 700, color: '#0f172a' }}>Meta Description</label>
-              <span
-                style={{
-                  fontSize: '0.74rem',
-                  fontWeight: 700,
-                  color: descLen >= 100 && descLen <= 160 ? '#15803d' : descLen > 160 ? '#dc2626' : '#d97706',
-                }}
-              >
-                {descLen} / 160 chars
-              </span>
-            </div>
+            <FieldLabelWithHelp
+              label="Google Summary (Meta Description)"
+              help={FIELD_HELP.seoDescription}
+              rightSlot={
+                <span
+                  style={{
+                    fontSize: '0.74rem',
+                    fontWeight: 700,
+                    color: descLen >= 100 && descLen <= 160 ? '#15803d' : descLen > 160 ? '#dc2626' : '#d97706',
+                  }}
+                >
+                  {descLen} / 160 chars
+                </span>
+              }
+            />
             <textarea
               rows={3}
               value={seoDescription}
@@ -407,9 +415,11 @@ export function QuickFixDrawer({ item, catalog, onClose, onSaved }: QuickFixDraw
           <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '14px' }}>
             {item.contentType !== 'team-member' && (
               <div>
-                <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 700, color: '#0f172a', marginBottom: '5px' }}>
-                  Canonical URL <span style={{ fontWeight: 400, color: '#64748b' }}>(leave blank for default self-canonical)</span>
-                </label>
+                <FieldLabelWithHelp
+                  label="Canonical URL (Optional)"
+                  help={FIELD_HELP.canonicalUrl}
+                  subHint="Safe to leave blank — Envint automatically marks this page as its own official URL."
+                />
                 <input
                   type="text"
                   value={canonicalUrl}
@@ -421,9 +431,10 @@ export function QuickFixDrawer({ item, catalog, onClose, onSaved }: QuickFixDraw
             )}
 
             <div>
-              <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 700, color: '#0f172a', marginBottom: '5px' }}>
-                OpenGraph / Cover Image URL
-              </label>
+              <FieldLabelWithHelp
+                label="Social Share & Cover Image (OpenGraph)"
+                help={FIELD_HELP.ogImageUrl}
+              />
               <div style={{ display: 'flex', gap: '8px' }}>
                 <input
                   type="text"
@@ -471,7 +482,8 @@ export function QuickFixDrawer({ item, catalog, onClose, onSaved }: QuickFixDraw
               <div>
                 <div style={{ fontSize: '0.82rem', fontWeight: 700, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '6px' }}>
                   {noIndex && <AlertTriangle size={14} color="#d97706" />}
-                  <span>Exclude from Search Indexing (noindex)</span>
+                  <span>Hide From Google Search (noindex)</span>
+                  <InfoTooltip help={FIELD_HELP.noIndex} />
                 </div>
                 <div style={{ fontSize: '0.73rem', color: '#64748b' }}>
                   When enabled, adds <code>noindex, follow</code> meta tag and removes this URL from <code>sitemap.xml</code> &amp; <code>llms.txt</code>.
@@ -489,9 +501,10 @@ export function QuickFixDrawer({ item, catalog, onClose, onSaved }: QuickFixDraw
           {/* Hub Categories (Insights) */}
           {item.contentType === 'insight' && catalog.categories.length > 0 && (
             <div>
-              <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 700, color: '#0f172a', marginBottom: '7px' }}>
-                Hub Categories (Envision / Enviki / Glossary / How-To)
-              </label>
+              <FieldLabelWithHelp
+                label="Hub Categories (Envision / Enviki / Glossary / How-To)"
+                help={FIELD_HELP.hubCategories}
+              />
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
                 {catalog.categories.map((cat) => {
                   const checked = selectedCatIds.includes(cat.id);
@@ -528,8 +541,9 @@ export function QuickFixDrawer({ item, catalog, onClose, onSaved }: QuickFixDraw
           {item.missingAltImages.length > 0 && (
             <div style={{ border: '1px solid #e2e8f0', borderRadius: '10px', padding: '14px' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
-                <span style={{ fontSize: '0.8rem', fontWeight: 700, color: '#0f172a' }}>
-                  Missing Image Alt Texts ({item.missingAltImages.length})
+                <span style={{ display: 'inline-flex', alignItems: 'center', fontSize: '0.8rem', fontWeight: 700, color: '#0f172a' }}>
+                  <span>Missing Image Alt Texts ({item.missingAltImages.length})</span>
+                  <InfoTooltip help={FIELD_HELP.imageAltText} />
                 </span>
                 <button
                   type="button"

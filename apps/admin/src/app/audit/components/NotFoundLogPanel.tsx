@@ -3,6 +3,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { CornerUpRight, Ban, EyeOff, RotateCcw, Bot, User } from 'lucide-react';
 import { listNotFoundLogs, resolveNotFoundLog, type NotFoundLogRow } from '../link-actions';
+import { InfoTooltip } from './FieldTooltip';
+import { FIELD_HELP } from './audit-help-copy';
 
 interface NotFoundLogPanelProps {
   onToast: (msg: string) => void;
@@ -58,8 +60,9 @@ export function NotFoundLogPanel({ onToast }: NotFoundLogPanelProps) {
   return (
     <div style={{ backgroundColor: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '12px', overflow: 'hidden' }}>
       <div style={{ padding: '16px 20px', borderBottom: '1px solid #e2e8f0' }}>
-        <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 800, color: '#0f172a' }}>
-          Live 404 Hit Log ({logs.filter((l) => l.status === 'OPEN').length} open)
+        <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 800, color: '#0f172a', display: 'flex', alignItems: 'center' }}>
+          <span>Live 404 Hit Log ({logs.filter((l) => l.status === 'OPEN').length} open)</span>
+          <InfoTooltip help={FIELD_HELP.notFoundActions} />
         </h3>
         <p style={{ margin: '2px 0 0', fontSize: '0.78rem', color: '#64748b' }}>
           Real missed URLs hit by visitors and search/AI crawlers on envintglobal.com (scanner noise like wp-admin / .php is automatically filtered out).

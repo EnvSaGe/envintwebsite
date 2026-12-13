@@ -19,6 +19,8 @@ import {
   upsertRedirectRule,
   type RedirectRuleRow,
 } from '../link-actions';
+import { FieldLabelWithHelp, InfoTooltip } from './FieldTooltip';
+import { FIELD_HELP } from './audit-help-copy';
 
 interface RedirectManagerPanelProps {
   onToast: (msg: string) => void;
@@ -160,11 +162,9 @@ export function RedirectManagerPanel({ onToast }: RedirectManagerPanelProps) {
           </div>
         )}
 
-        <form onSubmit={handleAdd} style={{ display: 'grid', gridTemplateColumns: 'minmax(180px, 1.2fr) minmax(180px, 1.2fr) 110px minmax(140px, 0.9fr) auto', gap: '10px', alignItems: 'end' }}>
+        <form onSubmit={handleAdd} style={{ display: 'grid', gridTemplateColumns: 'minmax(180px, 1.2fr) minmax(180px, 1.2fr) 125px minmax(140px, 0.9fr) auto', gap: '10px', alignItems: 'end' }}>
           <div>
-            <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 700, color: '#475569', marginBottom: '4px' }}>
-              Source Path
-            </label>
+            <FieldLabelWithHelp label="Old Path (Source)" help={FIELD_HELP.redirectSource} />
             <input
               type="text"
               required
@@ -175,9 +175,7 @@ export function RedirectManagerPanel({ onToast }: RedirectManagerPanelProps) {
             />
           </div>
           <div>
-            <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 700, color: '#475569', marginBottom: '4px' }}>
-              Destination Path / URL
-            </label>
+            <FieldLabelWithHelp label="New Page (Destination)" help={FIELD_HELP.redirectDestination} />
             <input
               type="text"
               required={statusCode !== 410}
@@ -189,9 +187,7 @@ export function RedirectManagerPanel({ onToast }: RedirectManagerPanelProps) {
             />
           </div>
           <div>
-            <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 700, color: '#475569', marginBottom: '4px' }}>
-              HTTP Code
-            </label>
+            <FieldLabelWithHelp label="Type" help={FIELD_HELP.redirectHttpCode} align="center" />
             <select
               value={statusCode}
               onChange={(e) => setStatusCode(Number(e.target.value))}
@@ -203,9 +199,11 @@ export function RedirectManagerPanel({ onToast }: RedirectManagerPanelProps) {
             </select>
           </div>
           <div>
-            <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 700, color: '#475569', marginBottom: '4px' }}>
-              Note (Optional)
-            </label>
+            <FieldLabelWithHelp
+              label="Note (Optional)"
+              align="right"
+              help={{ title: 'Internal Note', whatItIs: 'Short reminder for your team explaining why this redirect was added (e.g. "Merged old BRSR guide"). Not visible to visitors.' }}
+            />
             <input
               type="text"
               value={note}
@@ -264,20 +262,37 @@ export function RedirectManagerPanel({ onToast }: RedirectManagerPanelProps) {
                 {rules.map((rule) => (
                   <tr key={rule.id} style={{ borderBottom: '1px solid #f1f5f9', opacity: rule.isActive ? 1 : 0.55 }}>
                     <td style={{ padding: '11px 16px', whiteSpace: 'nowrap' }}>
-                      <span
-                        style={{
-                          padding: '2px 8px',
-                          borderRadius: '999px',
-                          fontSize: '0.72rem',
-                          fontWeight: 700,
-                          backgroundColor:
-                            rule.statusCode === 410 ? '#fef2f2' : rule.statusCode === 302 ? '#eff6ff' : '#ecfdf5',
-                          color:
-                            rule.statusCode === 410 ? '#b91c1c' : rule.statusCode === 302 ? '#1d4ed8' : '#065f46',
+                      <InfoTooltip
+                        help={{
+                          title:
+                            rule.statusCode === 410
+                              ? '410 Gone (Permanently Removed)'
+                              : rule.statusCode === 302
+                                ? '302 Temporary Redirect'
+                                : '301 Permanent Redirect',
+                          whatItIs:
+                            rule.statusCode === 410
+                              ? 'Tells Google & visitors this page was intentionally retired and should be removed from search results.'
+                              : rule.statusCode === 302
+                                ? 'Temporarily forwards visitors without permanently transferring Google rankings.'
+                                : 'Permanently forwards visitors and transfers Google SEO authority to the new destination URL.',
                         }}
                       >
-                        {rule.statusCode}
-                      </span>
+                        <span
+                          style={{
+                            padding: '2px 8px',
+                            borderRadius: '999px',
+                            fontSize: '0.72rem',
+                            fontWeight: 700,
+                            backgroundColor:
+                              rule.statusCode === 410 ? '#fef2f2' : rule.statusCode === 302 ? '#eff6ff' : '#ecfdf5',
+                            color:
+                              rule.statusCode === 410 ? '#b91c1c' : rule.statusCode === 302 ? '#1d4ed8' : '#065f46',
+                          }}
+                        >
+                          {rule.statusCode === 410 ? '410 Gone' : rule.statusCode === 302 ? '302 Temp' : '301 Perm'}
+                        </span>
+                      </InfoTooltip>
                     </td>
                     <td style={{ padding: '11px 16px' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>

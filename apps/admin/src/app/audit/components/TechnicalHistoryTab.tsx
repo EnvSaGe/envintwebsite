@@ -30,11 +30,16 @@ import {
   updateIndexNowSettings,
 } from '../aeo-geo-actions';
 import { SearchPerformancePanel } from './SearchPerformancePanel';
+import { LinkedInAuditPanel } from './LinkedInAuditPanel';
 import { TabGuideCard } from './TabGuideCard';
+import { InfoTooltip } from './FieldTooltip';
+import { FIELD_HELP } from './audit-help-copy';
+import type { AuditReferenceCatalog } from '../actions';
 
 interface TechnicalHistoryTabProps {
   report: AuditReport;
   history: AuditHistoryPoint[];
+  catalog: AuditReferenceCatalog;
   indexNowConfig: IndexNowConfig;
   onIndexNowChange: (next: IndexNowConfig) => void;
   onRefreshAudit: (msg: string) => void;
@@ -44,6 +49,7 @@ interface TechnicalHistoryTabProps {
 export function TechnicalHistoryTab({
   report,
   history,
+  catalog,
   indexNowConfig,
   onIndexNowChange,
   onRefreshAudit,
@@ -209,19 +215,24 @@ export function TechnicalHistoryTab({
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
       <TabGuideCard
-        tabTitle="Search Console, Indexing & Media"
-        plainSummary="Streams live Google & Bing clicks/rankings, pushes fresh updates straight to Bing & ChatGPT Search (IndexNow), checks sitemap.xml, and fixes missing image alt text."
+        tabTitle="Search Console, LinkedIn, Indexing & Media"
+        plainSummary="Streams live Google & Bing clicks/rankings, tracks LinkedIn visitors & post campaigns with a Share-Card Link Builder, notifies Bing & ChatGPT Search (IndexNow), checks sitemap.xml, and fixes image alt text."
         accentColor="#b45309"
         steps={[
-          'Click "Fetch Live Search Data" below to see real 28-day clicks, impressions & top keywords from Google Search Console & Bing (Super Admins connect keys in Settings).',
-          'Use "IndexNow Instant Indexing" after major updates so Bing, Microsoft Copilot & ChatGPT Search index your changes in minutes instead of weeks.',
-          'Expand "Media Library Hygiene" to let AI write missing image descriptions (alt text) in bulk, or export CSV/JSON audit reports for meetings.',
+          'Click "Fetch Live Search Data" to inspect real 28-day Google & Bing clicks, impressions & top search queries (Super Admins connect keys in Settings).',
+          'Open "LinkedIn Traffic & Post Campaign Builder" before sharing an article on LinkedIn — preview how the card looks, fix missing images, and copy a trackable UTM link.',
+          'Use "IndexNow Instant Indexing" after major updates so Bing & ChatGPT Search index your changes fast, or expand Media Hygiene to generate missing image alt text in bulk.',
         ]}
         useCases={[
           {
             title: 'Live Google & Bing Performance',
             whenToUse: 'You want real organic clicks, impressions, CTR, and top search queries without leaving the CMS.',
             howItHelps: 'Fetches live data on demand with zero extra database storage.',
+          },
+          {
+            title: 'LinkedIn Link Builder & Share-Card Check',
+            whenToUse: 'Before posting any Enviki article, report, or announcement on LinkedIn (company page or founder profiles).',
+            howItHelps: 'Verifies the preview thumbnail/title, catches lnkd.in & LinkedIn mobile app clicks, and tracks exact visits & /connect conversions per post.',
           },
           {
             title: 'IndexNow Instant Indexing',
@@ -248,6 +259,13 @@ export function TechnicalHistoryTab({
       {/* Live Google Search Console & Bing Webmaster Performance (On-Demand, Zero DB Bloat) */}
       <SearchPerformancePanel />
 
+      {/* LinkedIn Traffic Attribution, UTM Link Builder & Share-Card Preview */}
+      <LinkedInAuditPanel
+        items={report.items}
+        catalog={catalog}
+        onRefreshAudit={onRefreshAudit}
+      />
+
       {/* Top Grid: Sitemap Validator + IndexNow Instant Indexing */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '16px' }}>
         {/* Live sitemap.xml Validator */}
@@ -271,16 +289,21 @@ export function TechnicalHistoryTab({
           </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px', marginBottom: '12px' }}>
-            {[
-              ['noIndex Leaks', sm.noIndexLeakCount],
-              ['Draft Leaks', sm.draftLeakCount],
-              ['Duplicates', sm.duplicateCount],
-              ['Redirect URLs', sm.redirectingUrlCount],
-              ['Slash Issues', sm.trailingSlashIssuesCount],
-              ['Total URLs', sm.totalUrls],
-            ].map(([lbl, val]) => (
-              <div key={String(lbl)} style={{ padding: '8px 10px', borderRadius: '8px', backgroundColor: '#f8fafc', border: '1px solid #f1f5f9' }}>
-                <div style={{ fontSize: '0.68rem', color: '#64748b', fontWeight: 600 }}>{lbl}</div>
+            {(
+              [
+                ['noIndex Leaks', sm.noIndexLeakCount, FIELD_HELP.sitemapNoIndexLeaks],
+                ['Draft Leaks', sm.draftLeakCount, FIELD_HELP.sitemapDraftLeaks],
+                ['Duplicates', sm.duplicateCount, FIELD_HELP.sitemapDuplicates],
+                ['Redirect URLs', sm.redirectingUrlCount, FIELD_HELP.sitemapRedirects],
+                ['Slash Issues', sm.trailingSlashIssuesCount, FIELD_HELP.sitemapSlashes],
+                ['Total URLs', sm.totalUrls, FIELD_HELP.sitemapTotal],
+              ] as const
+            ).map(([lbl, val, help]) => (
+              <div key={lbl} style={{ padding: '8px 10px', borderRadius: '8px', backgroundColor: '#f8fafc', border: '1px solid #f1f5f9' }}>
+                <div style={{ fontSize: '0.68rem', color: '#64748b', fontWeight: 600, display: 'flex', alignItems: 'center' }}>
+                  <span>{lbl}</span>
+                  <InfoTooltip help={help} size={11} />
+                </div>
                 <div style={{ fontSize: '1.05rem', fontWeight: 800, color: Number(val) > 0 && lbl !== 'Total URLs' ? '#d97706' : '#0f172a' }}>{val}</div>
               </div>
             ))}
@@ -350,6 +373,7 @@ export function TechnicalHistoryTab({
                   style={{ accentColor: '#004E35' }}
                 />
                 <span>Auto-ping IndexNow whenever SEO/AEO fixes are saved</span>
+                <InfoTooltip help={FIELD_HELP.indexNowAutoPing} align="right" />
               </label>
 
               <textarea

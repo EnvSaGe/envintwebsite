@@ -191,6 +191,7 @@ const REFERRER_META: Record<string, { label: string; color: string }> = {
   copilot: { label: 'Copilot', color: '#0078d4' },
   social: { label: 'Social Media', color: '#e1306c' },
   twitter: { label: 'Twitter / X', color: '#000000' },
+  newsletter: { label: 'Email / Newsletter', color: '#059669' },
   other: { label: 'Other / Unknown', color: '#94a3b8' },
 };
 

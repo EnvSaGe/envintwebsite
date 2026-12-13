@@ -26,6 +26,8 @@ import {
 import { RedirectManagerPanel } from './RedirectManagerPanel';
 import { NotFoundLogPanel } from './NotFoundLogPanel';
 import { TabGuideCard } from './TabGuideCard';
+import { InfoTooltip } from './FieldTooltip';
+import { FIELD_HELP, ISSUE_HELP } from './audit-help-copy';
 
 type LinksSubView = 'broken_internal' | 'external' | 'orphans' | 'redirects' | 'not_found';
 
@@ -427,8 +429,18 @@ export function LinksAndRedirectsTab({
                               border: iss.severity === 'error' ? '1px solid #fecaca' : '1px solid #fde68a',
                             }}
                           >
-                            <div style={{ fontSize: '0.78rem', fontWeight: 600, color: iss.severity === 'error' ? '#991b1b' : '#92400e', flex: 1, minWidth: '220px' }}>
-                              {iss.message}
+                            <div style={{ fontSize: '0.78rem', fontWeight: 600, color: iss.severity === 'error' ? '#991b1b' : '#92400e', flex: 1, minWidth: '220px', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                              <span>{iss.message}</span>
+                              <InfoTooltip
+                                size={11}
+                                help={
+                                  ISSUE_HELP[iss.code] || {
+                                    title: iss.message,
+                                    whatItIs: 'Link health issue detected inside this page.',
+                                    whenToUse: 'Enter the working destination URL on the right and click "Fix Link Here".',
+                                  }
+                                }
+                              />
                             </div>
                             {targetUrl && (
                               <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
@@ -502,34 +514,61 @@ export function LinksAndRedirectsTab({
                   {externalLinks.map((row) => (
                     <tr key={row.url} style={{ borderBottom: '1px solid #f1f5f9' }}>
                       <td style={{ padding: '10px 16px', whiteSpace: 'nowrap' }}>
-                        <span
-                          style={{
-                            padding: '2px 8px',
-                            borderRadius: '999px',
-                            fontSize: '0.71rem',
-                            fontWeight: 700,
-                            backgroundColor:
+                        <InfoTooltip
+                          help={{
+                            title:
                               row.status === 'broken'
-                                ? '#fef2f2'
+                                ? `Dead External Link (${row.httpStatus || 'Error'})`
                                 : row.status === 'ok'
-                                  ? '#ecfdf5'
-                                  : '#fffbeb',
-                            color:
+                                  ? `Working External Link (HTTP ${row.httpStatus || 200})`
+                                  : row.status === 'timeout'
+                                    ? 'Website Timed Out'
+                                    : `Bot Firewall Check (${row.httpStatus || 403})`,
+                            whatItIs:
                               row.status === 'broken'
-                                ? '#b91c1c'
+                                ? 'This outside website returned a definite error — visitors clicking it will see a broken page.'
                                 : row.status === 'ok'
-                                  ? '#065f46'
-                                  : '#92400e',
+                                  ? 'Verified live and reachable.'
+                                  : row.status === 'timeout'
+                                    ? 'The external website took too long to answer our check. Click the URL once to confirm manually.'
+                                    : 'This site (like LinkedIn or Cloudflare) blocks automated checkers even though it usually opens normally for real humans.',
+                            whenToUse:
+                              row.status === 'broken'
+                                ? 'Open the listed Envint page and replace or remove this dead link.'
+                                : row.status === 'ok'
+                                  ? 'No action needed.'
+                                  : 'Click the URL once in your browser to double-check.',
                           }}
                         >
-                          {row.status === 'broken'
-                            ? `Broken (${row.httpStatus || 'ERR'})`
-                            : row.status === 'ok'
-                              ? `OK (${row.httpStatus || 200})`
-                              : row.status === 'timeout'
-                                ? 'Timeout'
-                                : `Bot Check (${row.httpStatus || 403})`}
-                        </span>
+                          <span
+                            style={{
+                              padding: '2px 8px',
+                              borderRadius: '999px',
+                              fontSize: '0.71rem',
+                              fontWeight: 700,
+                              backgroundColor:
+                                row.status === 'broken'
+                                  ? '#fef2f2'
+                                  : row.status === 'ok'
+                                    ? '#ecfdf5'
+                                    : '#fffbeb',
+                              color:
+                                row.status === 'broken'
+                                  ? '#b91c1c'
+                                  : row.status === 'ok'
+                                    ? '#065f46'
+                                    : '#92400e',
+                            }}
+                          >
+                            {row.status === 'broken'
+                              ? `Broken (${row.httpStatus || 'ERR'})`
+                              : row.status === 'ok'
+                                ? `OK (${row.httpStatus || 200})`
+                                : row.status === 'timeout'
+                                  ? 'Timeout'
+                                  : `Bot Check (${row.httpStatus || 403})`}
+                          </span>
+                        </InfoTooltip>
                       </td>
                       <td style={{ padding: '10px 16px', maxWidth: '420px', wordBreak: 'break-all' }}>
                         <a href={row.url} target="_blank" rel="noopener noreferrer" style={{ color: '#2F7ABE', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
@@ -553,8 +592,9 @@ export function LinksAndRedirectsTab({
       {subView === 'orphans' && (
         <div style={{ backgroundColor: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '12px', overflow: 'hidden' }}>
           <div style={{ padding: '14px 18px', borderBottom: '1px solid #e2e8f0' }}>
-            <h3 style={{ margin: 0, fontSize: '0.96rem', fontWeight: 800, color: '#0f172a' }}>
-              Orphan Pages ({orphanItems.length} pages with 0 incoming internal links)
+            <h3 style={{ margin: 0, fontSize: '0.96rem', fontWeight: 800, color: '#0f172a', display: 'flex', alignItems: 'center' }}>
+              <span>Orphan Pages ({orphanItems.length} pages with 0 incoming internal links)</span>
+              <InfoTooltip help={FIELD_HELP.orphanPages} />
             </h3>
             <p style={{ margin: '2px 0 0', fontSize: '0.76rem', color: '#64748b' }}>
               Pages with zero internal links are harder for Google and AI crawlers to discover. Add links from the suggested topic-matched source pages below.

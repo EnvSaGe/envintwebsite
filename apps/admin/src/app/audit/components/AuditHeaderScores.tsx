@@ -14,6 +14,7 @@ import {
   ChevronUp,
 } from 'lucide-react';
 import type { AuditReport } from '@/lib/audit/types';
+import { InfoTooltip } from './FieldTooltip';
 
 export type CommandTabId = 'seo' | 'links' | 'aeo' | 'geo' | 'technical';
 
@@ -310,8 +311,16 @@ export function AuditHeaderScores({
             boxShadow: '0 8px 24px rgba(0, 61, 50, 0.16)',
           }}
         >
-          <div style={{ fontSize: '0.72rem', fontWeight: 700, letterSpacing: '0.09em', textTransform: 'uppercase', color: '#8FD3FF' }}>
-            Overall Site Health
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '0.72rem', fontWeight: 700, letterSpacing: '0.09em', textTransform: 'uppercase', color: '#8FD3FF' }}>
+            <span>Overall Site Health</span>
+            <InfoTooltip
+              size={12}
+              help={{
+                title: 'How Overall Health Score Works',
+                whatItIs: 'Weighted average of all 5 pillars: Search Basics (SEO), Links & 404s, AI Answers (AEO), AI Visibility (GEO), and Technical Indexing.',
+                whenToUse: '85–100 = Healthy (Green) · 65–84 = Needs Attention (Amber) · Below 65 = Action Needed (Red). Click any pillar card to jump straight to its fixes.',
+              }}
+            />
           </div>
           <div style={{ display: 'flex', alignItems: 'baseline', gap: '6px', margin: '6px 0' }}>
             <span style={{ fontSize: '2.5rem', fontWeight: 800, lineHeight: 1 }}>

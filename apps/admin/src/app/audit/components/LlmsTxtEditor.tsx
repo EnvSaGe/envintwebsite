@@ -4,6 +4,8 @@ import React, { useMemo, useState } from 'react';
 import { Save, Plus, Trash2, Eye, Loader2, ExternalLink } from 'lucide-react';
 import type { LlmsConfig } from '@envint/shared';
 import { saveLlmsConfig } from '../aeo-geo-actions';
+import { FieldLabelWithHelp } from './FieldTooltip';
+import { FIELD_HELP } from './audit-help-copy';
 
 interface LlmsTxtEditorProps {
   initialConfig: LlmsConfig;
@@ -103,9 +105,10 @@ export function LlmsTxtEditor({ initialConfig, onSaved }: LlmsTxtEditorProps) {
 
       <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '12px' }}>
         <div>
-          <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: 700, color: '#334155', marginBottom: '4px' }}>
-            Short Tagline (Header of /llms.txt)
-          </label>
+          <FieldLabelWithHelp
+            label="Short Tagline (Header of /llms.txt)"
+            help={FIELD_HELP.llmsTagline}
+          />
           <input
             type="text"
             value={cfg.tagline}
@@ -114,9 +117,10 @@ export function LlmsTxtEditor({ initialConfig, onSaved }: LlmsTxtEditorProps) {
           />
         </div>
         <div>
-          <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: 700, color: '#334155', marginBottom: '4px' }}>
-            Executive Positioning Summary (Header of /llms-full.txt)
-          </label>
+          <FieldLabelWithHelp
+            label="Executive Positioning Summary (Header of /llms-full.txt)"
+            help={FIELD_HELP.llmsExecSummary}
+          />
           <textarea
             rows={3}
             value={cfg.executiveSummary}
@@ -128,9 +132,11 @@ export function LlmsTxtEditor({ initialConfig, onSaved }: LlmsTxtEditorProps) {
 
       {/* Collection Inclusion Toggles */}
       <div>
-        <div style={{ fontSize: '0.76rem', fontWeight: 700, color: '#334155', marginBottom: '8px' }}>
-          Included Dynamic Collections (automatically enriched with per-page AEO Quick Answers)
-        </div>
+        <FieldLabelWithHelp
+          label="Included Dynamic Collections"
+          help={FIELD_HELP.llmsCollections}
+          subHint="Checked sections are automatically kept up to date inside /llms.txt & /llms-full.txt whenever you publish."
+        />
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
           {(
             [

@@ -78,11 +78,11 @@ const PILLAR_GUIDES: Array<{
   {
     tab: 'technical',
     icon: Cpu,
-    plainName: 'Search Console, Indexing & Media',
-    acronym: 'Technical & History',
-    whatItIs: 'Shows live Google & Bing clicks/rankings, instantly alerts search engines about updates (IndexNow), and generates missing image descriptions.',
-    whenToUse: 'Use to check Google/Bing rankings, push fresh updates to Bing & ChatGPT Search, or export executive CSV/JSON reports.',
-    cta: 'Open Indexing & Search Data',
+    plainName: 'Search Console, LinkedIn, Indexing & Media',
+    acronym: 'Technical, Social & History',
+    whatItIs: 'Shows live Google, Bing & LinkedIn traffic/campaigns, lets you build trackable LinkedIn post links with live card previews, pushes updates via IndexNow, and fixes missing image alt text.',
+    whenToUse: 'Use to check Google/Bing/LinkedIn traffic, create trackable LinkedIn links before posting, notify Bing & ChatGPT Search of updates, or export CSV/JSON reports.',
+    cta: 'Open Search, LinkedIn & Indexing',
     accent: '#b45309',
   },
 ];

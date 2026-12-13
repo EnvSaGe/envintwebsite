@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
+import Link from 'next/link';
 import {
   Bot,
   Sparkles,
@@ -8,21 +9,55 @@ import {
   FileCode2,
   Shield,
   AlertTriangle,
+  AlertCircle,
   CheckCircle2,
   Loader2,
   UserCheck,
   ChevronDown,
   ChevronUp,
+  Search,
+  SlidersHorizontal,
+  ArrowRight,
+  ExternalLink,
 } from 'lucide-react';
 import type { LlmsConfig, RobotsConfig } from '@envint/shared';
-import type { AuditedContentItem, EndpointHealthSummary, GeoTelemetrySummary } from '@/lib/audit/types';
+import type { AuditedContentItem, AuditIssue, EndpointHealthSummary, GeoTelemetrySummary } from '@/lib/audit/types';
 import type { AuditReferenceCatalog } from '../actions';
 import { assignInsightAuthor, quickUpdateAuthorProfile } from '../aeo-geo-actions';
 import { LlmsTxtEditor } from './LlmsTxtEditor';
 import { RobotsTxtEditor } from './RobotsTxtEditor';
 import { TabGuideCard } from './TabGuideCard';
+import { InfoTooltip } from './FieldTooltip';
+import { FIELD_HELP, ISSUE_HELP, explainSchemaMessage } from './audit-help-copy';
+import { QuickFixDrawer } from './QuickFixDrawer';
+import type { CommandTabId } from './AuditHeaderScores';
 
 type GeoSubView = 'telemetry' | 'eeat' | 'citability' | 'llms' | 'robots';
+type GeoPriorityFilter = 'ALL' | 'ERRORS' | 'seo' | 'aeo' | 'geo' | 'links';
+
+const QUICK_FIXABLE_SEO_CODES = new Set([
+  'missing_seo_title',
+  'seo_title_short',
+  'seo_title_long',
+  'duplicate_seo_title',
+  'missing_seo_description',
+  'seo_description_short',
+  'seo_description_long',
+  'duplicate_seo_description',
+  'malformed_canonical',
+  'canonical_mismatch',
+  'unintended_noindex',
+  'missing_cover_image',
+  'missing_category',
+  'missing_image_alt',
+]);
+
+const STUDIO_FIX_CODES = new Set([
+  'missing_h1',
+  'multiple_h1',
+  'skipped_heading_level',
+  'thin_content',
+]);
 
 interface CitabilityResult {
   citabilityScore: number;
@@ -47,6 +82,8 @@ interface GeoAiVisibilityTabProps {
   robotsConfig: RobotsConfig;
   onLlmsSaved: (next: LlmsConfig, msg: string) => void;
   onRobotsSaved: (next: RobotsConfig, msg: string) => void;
+  onJumpToTab?: (tab: CommandTabId) => void;
+  onJumpToAeoItem?: (itemId: string) => void;
   onRefreshAudit: (msg: string) => void;
 }
 
@@ -59,9 +96,19 @@ export function GeoAiVisibilityTab({
   robotsConfig,
   onLlmsSaved,
   onRobotsSaved,
+  onJumpToTab,
+  onJumpToAeoItem,
   onRefreshAudit,
 }: GeoAiVisibilityTabProps) {
   const [subView, setSubView] = useState<GeoSubView>('telemetry');
+
+  // Priority queue interactive state
+  const [queueOpen, setQueueOpen] = useState(true);
+  const [expandedItemId, setExpandedItemId] = useState<string | null>(null);
+  const [prioritySearch, setPrioritySearch] = useState('');
+  const [priorityFilter, setPriorityFilter] = useState<GeoPriorityFilter>('ALL');
+  const [visibleLimit, setVisibleLimit] = useState(15);
+  const [quickFixItem, setQuickFixItem] = useState<AuditedContentItem | null>(null);
 
   // E-E-A-T fixer state
   const [authorPicks, setAuthorPicks] = useState<Record<string, string>>({});
@@ -87,6 +134,218 @@ export function GeoAiVisibilityTab({
         .sort((a, b) => b.aiCrawlCount30d - a.aiCrawlCount30d),
     [items],
   );
+
+  const filteredPriorityItems = useMemo(() => {
+    const q = prioritySearch.trim().toLowerCase();
+    return crawledWithIssues.filter((item) => {
+      if (priorityFilter === 'ERRORS' && !item.issues.some((x) => x.severity === 'error')) return false;
+      if (
+        (priorityFilter === 'seo' || priorityFilter === 'aeo' || priorityFilter === 'geo' || priorityFilter === 'links') &&
+        !item.issues.some((x) => x.category === priorityFilter || (priorityFilter === 'seo' && x.category === 'media'))
+      ) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        item.title.toLowerCase().includes(q) ||
+        item.path.toLowerCase().includes(q) ||
+        item.issues.some((iss) => iss.message.toLowerCase().includes(q))
+      );
+    });
+  }, [crawledWithIssues, prioritySearch, priorityFilter]);
+
+  const categoryLabel = (cat: AuditIssue['category']) =>
+    cat === 'seo' || cat === 'media'
+      ? 'SEO'
+      : cat === 'aeo'
+        ? 'AEO'
+        : cat === 'geo'
+          ? 'GEO'
+          : cat === 'links'
+            ? 'Links'
+            : 'Tech';
+
+  const renderIssueAction = (item: AuditedContentItem, iss: AuditIssue) => {
+    if (QUICK_FIXABLE_SEO_CODES.has(iss.code)) {
+      return (
+        <button
+          type="button"
+          onClick={() => setQuickFixItem(item)}
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '5px',
+            padding: '5px 10px',
+            borderRadius: '7px',
+            border: 'none',
+            backgroundColor: '#004E35',
+            color: '#ffffff',
+            fontSize: '0.73rem',
+            fontWeight: 700,
+            cursor: 'pointer',
+            flexShrink: 0,
+          }}
+        >
+          <SlidersHorizontal size={12} />
+          <span>Quick Fix SEO</span>
+        </button>
+      );
+    }
+
+    if (STUDIO_FIX_CODES.has(iss.code)) {
+      return (
+        <Link
+          href={item.studioHref}
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '4px',
+            padding: '5px 10px',
+            borderRadius: '7px',
+            border: '1px solid #cbd5e1',
+            backgroundColor: '#ffffff',
+            color: '#0f172a',
+            fontSize: '0.73rem',
+            fontWeight: 700,
+            textDecoration: 'none',
+            flexShrink: 0,
+          }}
+        >
+          <span>Open in Studio</span>
+          <ArrowRight size={12} />
+        </Link>
+      );
+    }
+
+    if (iss.category === 'aeo') {
+      if (item.contentType === 'page' || item.contentType === 'insight' || item.contentType === 'case-study') {
+        return (
+          <button
+            type="button"
+            onClick={() => onJumpToAeoItem?.(item.id)}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '4px',
+              padding: '5px 10px',
+              borderRadius: '7px',
+              border: 'none',
+              backgroundColor: '#7c3aed',
+              color: '#ffffff',
+              fontSize: '0.73rem',
+              fontWeight: 700,
+              cursor: 'pointer',
+              flexShrink: 0,
+            }}
+          >
+            <span>Fix in AI Answers</span>
+            <ArrowRight size={12} />
+          </button>
+        );
+      }
+      return (
+        <Link
+          href={item.studioHref}
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '4px',
+            padding: '5px 10px',
+            borderRadius: '7px',
+            border: '1px solid #cbd5e1',
+            backgroundColor: '#ffffff',
+            color: '#0f172a',
+            fontSize: '0.73rem',
+            fontWeight: 700,
+            textDecoration: 'none',
+            flexShrink: 0,
+          }}
+        >
+          <span>Edit Record</span>
+          <ArrowRight size={12} />
+        </Link>
+      );
+    }
+
+    if (iss.category === 'links') {
+      return (
+        <button
+          type="button"
+          onClick={() => onJumpToTab?.('links')}
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '4px',
+            padding: '5px 10px',
+            borderRadius: '7px',
+            border: 'none',
+            backgroundColor: '#2F7ABE',
+            color: '#ffffff',
+            fontSize: '0.73rem',
+            fontWeight: 700,
+            cursor: 'pointer',
+            flexShrink: 0,
+          }}
+        >
+          <span>Fix in Links &amp; 404s</span>
+          <ArrowRight size={12} />
+        </button>
+      );
+    }
+
+    if (iss.code === 'missing_author' || iss.code === 'author_incomplete_profile') {
+      return (
+        <button
+          type="button"
+          onClick={() => setSubView('eeat')}
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '4px',
+            padding: '5px 10px',
+            borderRadius: '7px',
+            border: 'none',
+            backgroundColor: '#0f766e',
+            color: '#ffffff',
+            fontSize: '0.73rem',
+            fontWeight: 700,
+            cursor: 'pointer',
+            flexShrink: 0,
+          }}
+        >
+          <UserCheck size={12} />
+          <span>Assign Author</span>
+        </button>
+      );
+    }
+
+    return (
+      <button
+        type="button"
+        onClick={() => {
+          setCiteItemId(item.id);
+          setSubView('citability');
+        }}
+        style={{
+          display: 'inline-flex',
+          alignItems: 'center',
+          gap: '4px',
+          padding: '5px 10px',
+          borderRadius: '7px',
+          border: '1px solid #bfdbfe',
+          backgroundColor: '#eff6ff',
+          color: '#1d4ed8',
+          fontSize: '0.73rem',
+          fontWeight: 700,
+          cursor: 'pointer',
+          flexShrink: 0,
+        }}
+      >
+        <Sparkles size={12} />
+        <span>Test AI Citability</span>
+      </button>
+    );
+  };
 
   const incompleteAuthors = useMemo(
     () => catalog.teamMembers.filter((m) => !m.linkedinUrl?.trim() || !m.shortBio?.trim()),
@@ -231,16 +490,29 @@ export function GeoAiVisibilityTab({
           {/* Endpoint Status Strip */}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px' }}>
             {[
-              { label: '/llms.txt Endpoint', ep: endpoints.llmsTxt },
-              { label: '/llms-full.txt Endpoint', ep: endpoints.llmsFullTxt },
-              { label: '/robots.txt Endpoint', ep: endpoints.robotsTxt },
-            ].map(({ label, ep }) => (
+              { label: '/llms.txt Endpoint', ep: endpoints.llmsTxt, help: FIELD_HELP.endpointLlmsTxt },
+              { label: '/llms-full.txt Endpoint', ep: endpoints.llmsFullTxt, help: FIELD_HELP.endpointLlmsFullTxt },
+              { label: '/robots.txt Endpoint', ep: endpoints.robotsTxt, help: FIELD_HELP.endpointRobotsTxt },
+            ].map(({ label, ep, help }) => (
               <div key={label} style={{ backgroundColor: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '11px', padding: '14px 16px' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span style={{ fontWeight: 700, fontSize: '0.82rem', color: '#0f172a' }}>{label}</span>
-                  <span style={{ fontSize: '0.72rem', fontWeight: 700, padding: '2px 8px', borderRadius: '999px', backgroundColor: ep.ok ? '#ecfdf5' : '#fef2f2', color: ep.ok ? '#065f46' : '#b91c1c' }}>
-                    {ep.ok ? `HTTP ${ep.status || 200}` : ep.status ? `HTTP ${ep.status}` : 'Check'}
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
+                  <span style={{ fontWeight: 700, fontSize: '0.82rem', color: '#0f172a', display: 'inline-flex', alignItems: 'center' }}>
+                    <span>{label}</span>
+                    <InfoTooltip help={help} size={12} />
                   </span>
+                  <InfoTooltip
+                    align="right"
+                    help={{
+                      title: ep.ok ? 'Endpoint Healthy (HTTP 200)' : 'Endpoint Needs Attention',
+                      whatItIs: ep.ok
+                        ? 'This live file responded normally and is readable by ChatGPT, Perplexity, Claude & Google crawlers.'
+                        : 'Could not confirm HTTP 200 from the live domain. Check that the site is reachable.',
+                    }}
+                  >
+                    <span style={{ fontSize: '0.72rem', fontWeight: 700, padding: '2px 8px', borderRadius: '999px', backgroundColor: ep.ok ? '#ecfdf5' : '#fef2f2', color: ep.ok ? '#065f46' : '#b91c1c' }}>
+                      {ep.ok ? `HTTP ${ep.status || 200}` : ep.status ? `HTTP ${ep.status}` : 'Check'}
+                    </span>
+                  </InfoTooltip>
                 </div>
                 <div style={{ fontSize: '0.74rem', color: '#64748b', marginTop: '6px' }}>
                   {ep.byteLength ? `${(ep.byteLength / 1024).toFixed(1)} KB` : '—'}
@@ -254,8 +526,9 @@ export function GeoAiVisibilityTab({
           {/* Bots & Referrers Breakdown */}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '16px' }}>
             <div style={{ backgroundColor: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '16px 18px' }}>
-              <h3 style={{ margin: '0 0 10px', fontSize: '0.94rem', fontWeight: 800, color: '#0f172a' }}>
-                AI Bot Crawl Activity (Last {telemetry.windowDays} Days)
+              <h3 style={{ margin: '0 0 10px', fontSize: '0.94rem', fontWeight: 800, color: '#0f172a', display: 'flex', alignItems: 'center' }}>
+                <span>AI Bot Crawl Activity (Last {telemetry.windowDays} Days)</span>
+                <InfoTooltip help={FIELD_HELP.aiBotCrawls} />
               </h3>
               {telemetry.botsBreakdown.length === 0 ? (
                 <div style={{ fontSize: '0.82rem', color: '#64748b', padding: '16px 0' }}>
@@ -276,8 +549,9 @@ export function GeoAiVisibilityTab({
             </div>
 
             <div style={{ backgroundColor: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '16px 18px' }}>
-              <h3 style={{ margin: '0 0 10px', fontSize: '0.94rem', fontWeight: 800, color: '#0f172a' }}>
-                AI Search Referral Traffic (Last {telemetry.windowDays} Days)
+              <h3 style={{ margin: '0 0 10px', fontSize: '0.94rem', fontWeight: 800, color: '#0f172a', display: 'flex', alignItems: 'center' }}>
+                <span>AI Search Referral Traffic (Last {telemetry.windowDays} Days)</span>
+                <InfoTooltip help={FIELD_HELP.aiSearchReferrals} align="right" />
               </h3>
               {telemetry.referrersBreakdown.length === 0 ? (
                 <div style={{ fontSize: '0.82rem', color: '#64748b', padding: '16px 0' }}>
@@ -296,30 +570,341 @@ export function GeoAiVisibilityTab({
             </div>
           </div>
 
-          {/* Priority Queue: AI-Crawled Pages With Open Issues */}
+          {/* Priority Queue: AI-Crawled Pages With Open Issues (Expandable + 1-Click Fix Routing) */}
           <div style={{ backgroundColor: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '16px 18px' }}>
-            <h3 style={{ margin: '0 0 6px', fontSize: '0.94rem', fontWeight: 800, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '7px' }}>
-              <AlertTriangle size={16} color="#d97706" />
-              <span>Highest-Priority GEO Fixes: Actively AI-Crawled Pages With Open Issues ({crawledWithIssues.length})</span>
-            </h3>
-            {crawledWithIssues.length === 0 ? (
-              <div style={{ fontSize: '0.82rem', color: '#15803d', padding: '10px 0' }}>
-                <CheckCircle2 size={14} style={{ verticalAlign: 'middle', marginRight: '6px' }} />
-                No actively AI-crawled pages currently have critical or warning health issues.
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
+              <div onClick={() => setQueueOpen((v) => !v)} style={{ cursor: 'pointer', flex: 1, minWidth: '240px' }}>
+                <h3 style={{ margin: 0, fontSize: '0.96rem', fontWeight: 800, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '7px' }}>
+                  <AlertTriangle size={16} color="#d97706" />
+                  <span>Highest-Priority GEO Fixes: Actively AI-Crawled Pages With Open Issues ({crawledWithIssues.length})</span>
+                  <InfoTooltip
+                    help={{
+                      title: 'Why Fix These Pages First?',
+                      whatItIs: 'ChatGPT, Perplexity, and Claude bots are actively reading these exact pages right now. Fixing their open SEO, AEO, or Author gaps gives you the fastest lift in AI recommendations.',
+                      whenToUse: 'Click any row below to inspect every issue in plain English and launch its 1-click fixer directly.',
+                    }}
+                  />
+                </h3>
+                <p style={{ margin: '3px 0 0', fontSize: '0.75rem', color: '#64748b' }}>
+                  Click any page below to view each exact issue in plain English and jump straight to the 1-click fix.
+                </p>
               </div>
-            ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '10px' }}>
-                {crawledWithIssues.slice(0, 15).map((item) => (
-                  <div key={item.id} style={{ padding: '10px 12px', borderRadius: '8px', backgroundColor: '#fffbeb', border: '1px solid #fde68a', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-                    <div>
-                      <strong style={{ fontSize: '0.84rem', color: '#0f172a' }}>{item.title}</strong>{' '}
-                      <code style={{ fontSize: '0.73rem', color: '#64748b' }}>{item.path}</code>
-                    </div>
-                    <span style={{ fontSize: '0.75rem', fontWeight: 700, color: '#92400e' }}>
-                      {item.aiCrawlCount30d} AI crawls · {item.issues.length} issue(s)
-                    </span>
+              <button
+                type="button"
+                onClick={() => setQueueOpen((v) => !v)}
+                aria-expanded={queueOpen}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '5px',
+                  padding: '6px 11px',
+                  borderRadius: '8px',
+                  border: '1px solid #cbd5e1',
+                  backgroundColor: '#f8fafc',
+                  color: '#0f172a',
+                  fontSize: '0.76rem',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                }}
+              >
+                {queueOpen ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                <span>{queueOpen ? 'Collapse List' : 'Expand List'}</span>
+              </button>
+            </div>
+
+            {queueOpen && (
+              <div style={{ marginTop: '14px' }}>
+                {crawledWithIssues.length === 0 ? (
+                  <div style={{ fontSize: '0.82rem', color: '#15803d', padding: '10px 0' }}>
+                    <CheckCircle2 size={14} style={{ verticalAlign: 'middle', marginRight: '6px' }} />
+                    No actively AI-crawled pages currently have critical or warning health issues.
                   </div>
-                ))}
+                ) : (
+                  <>
+                    {/* Search & Category Filter Bar */}
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '12px' }}>
+                      <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                        {(
+                          [
+                            { id: 'ALL', label: `All (${crawledWithIssues.length})` },
+                            { id: 'ERRORS', label: `High Priority Errors (${crawledWithIssues.filter((i) => i.issues.some((x) => x.severity === 'error')).length})` },
+                            { id: 'seo', label: 'SEO Flags' },
+                            { id: 'aeo', label: 'AI Answers (AEO)' },
+                            { id: 'geo', label: 'Authors & AI (GEO)' },
+                            { id: 'links', label: 'Links' },
+                          ] as Array<{ id: GeoPriorityFilter; label: string }>
+                        ).map((pill) => {
+                          const active = priorityFilter === pill.id;
+                          return (
+                            <button
+                              key={pill.id}
+                              type="button"
+                              onClick={() => {
+                                setPriorityFilter(pill.id);
+                                setVisibleLimit(15);
+                              }}
+                              style={{
+                                padding: '5px 10px',
+                                borderRadius: '999px',
+                                border: active ? '1px solid #004E35' : '1px solid #e2e8f0',
+                                backgroundColor: active ? '#ecfdf5' : '#f8fafc',
+                                color: active ? '#065f46' : '#475569',
+                                fontSize: '0.73rem',
+                                fontWeight: 700,
+                                cursor: 'pointer',
+                              }}
+                            >
+                              {pill.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      <div style={{ position: 'relative', minWidth: '210px' }}>
+                        <Search size={13} color="#94a3b8" style={{ position: 'absolute', left: '9px', top: '50%', transform: 'translateY(-50%)' }} />
+                        <input
+                          type="search"
+                          value={prioritySearch}
+                          onChange={(e) => setPrioritySearch(e.target.value)}
+                          placeholder="Search page or issue..."
+                          style={{ width: '100%', padding: '6px 10px 6px 28px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '0.78rem' }}
+                        />
+                      </div>
+                    </div>
+
+                    {filteredPriorityItems.length === 0 ? (
+                      <div style={{ padding: '24px', textAlign: 'center', color: '#64748b', fontSize: '0.82rem' }}>
+                        No AI-crawled pages match this filter.
+                      </div>
+                    ) : (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                        {filteredPriorityItems.slice(0, visibleLimit).map((item) => {
+                          const isExpanded = expandedItemId === item.id;
+                          const counts = item.issues.reduce<Record<string, number>>((acc, iss) => {
+                            const k = categoryLabel(iss.category);
+                            acc[k] = (acc[k] || 0) + 1;
+                            return acc;
+                          }, {});
+                          const hasError = item.issues.some((iss) => iss.severity === 'error');
+
+                          return (
+                            <div
+                              key={item.id}
+                              style={{
+                                borderRadius: '10px',
+                                backgroundColor: isExpanded ? '#ffffff' : '#fffbeb',
+                                border: isExpanded ? '1px solid #cbd5e1' : '1px solid #fde68a',
+                                overflow: 'visible',
+                                boxShadow: isExpanded ? '0 4px 14px rgba(15,23,42,0.06)' : 'none',
+                              }}
+                            >
+                              {/* Clickable Accordion Row Header */}
+                              <div
+                                onClick={() => setExpandedItemId(isExpanded ? null : item.id)}
+                                role="button"
+                                tabIndex={0}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter' || e.key === ' ') {
+                                    e.preventDefault();
+                                    setExpandedItemId(isExpanded ? null : item.id);
+                                  }
+                                }}
+                                style={{
+                                  padding: '11px 14px',
+                                  display: 'flex',
+                                  justifyContent: 'space-between',
+                                  alignItems: 'center',
+                                  gap: '12px',
+                                  flexWrap: 'wrap',
+                                  cursor: 'pointer',
+                                  backgroundColor: isExpanded ? '#fefce8' : 'transparent',
+                                  borderRadius: isExpanded ? '9px 9px 0 0' : '9px',
+                                }}
+                              >
+                                <div style={{ flex: 1, minWidth: '220px' }}>
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: '7px', flexWrap: 'wrap' }}>
+                                    {hasError ? (
+                                      <AlertCircle size={14} color="#dc2626" />
+                                    ) : (
+                                      <AlertTriangle size={14} color="#d97706" />
+                                    )}
+                                    <strong style={{ fontSize: '0.85rem', color: '#0f172a' }}>{item.title}</strong>
+                                    <code style={{ fontSize: '0.73rem', color: '#64748b' }}>{item.path}</code>
+                                  </div>
+                                </div>
+
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '7px', flexWrap: 'wrap' }}>
+                                  {/* Category breakdown chips */}
+                                  {Object.entries(counts).map(([cat, cnt]) => (
+                                    <span
+                                      key={cat}
+                                      style={{
+                                        fontSize: '0.68rem',
+                                        fontWeight: 700,
+                                        padding: '2px 7px',
+                                        borderRadius: '999px',
+                                        backgroundColor: '#ffffff',
+                                        border: '1px solid #e2e8f0',
+                                        color: '#334155',
+                                      }}
+                                    >
+                                      {cnt} {cat}
+                                    </span>
+                                  ))}
+
+                                  <span style={{ fontSize: '0.74rem', fontWeight: 700, color: '#92400e', marginLeft: '2px' }}>
+                                    {item.aiCrawlCount30d} AI crawls
+                                  </span>
+
+                                  <span
+                                    style={{
+                                      display: 'inline-flex',
+                                      alignItems: 'center',
+                                      gap: '4px',
+                                      padding: '4px 9px',
+                                      borderRadius: '7px',
+                                      backgroundColor: isExpanded ? '#004E35' : '#ffffff',
+                                      border: isExpanded ? '1px solid #004E35' : '1px solid #f59e0b',
+                                      color: isExpanded ? '#ffffff' : '#92400e',
+                                      fontSize: '0.73rem',
+                                      fontWeight: 700,
+                                    }}
+                                  >
+                                    <span>{isExpanded ? 'Hide Issues' : `View ${item.issues.length} Issue${item.issues.length === 1 ? '' : 's'}`}</span>
+                                    {isExpanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+                                  </span>
+                                </div>
+                              </div>
+
+                              {/* Expanded Issue Breakdown + Direct 1-Click Fix Buttons */}
+                              {isExpanded && (
+                                <div style={{ padding: '14px 16px', borderTop: '1px solid #e2e8f0', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                                  {item.issues.map((iss, idx) => {
+                                    const help = ISSUE_HELP[iss.code];
+                                    const isSchemaMsg = iss.code === 'schema_warning' || iss.code === 'schema_missing_field';
+                                    const schemaExplained = isSchemaMsg ? explainSchemaMessage(iss.message) : null;
+                                    const sevPalette =
+                                      iss.severity === 'error'
+                                        ? { bg: '#fef2f2', border: '#fecaca', badge: '#dc2626', text: '#991b1b' }
+                                        : iss.severity === 'warning'
+                                          ? { bg: '#fffbeb', border: '#fde68a', badge: '#d97706', text: '#92400e' }
+                                          : { bg: '#f8fafc', border: '#e2e8f0', badge: '#64748b', text: '#475569' };
+
+                                    return (
+                                      <div
+                                        key={`${iss.code}-${idx}`}
+                                        style={{
+                                          padding: '10px 12px',
+                                          borderRadius: '8px',
+                                          backgroundColor: sevPalette.bg,
+                                          border: `1px solid ${sevPalette.border}`,
+                                          display: 'flex',
+                                          justifyContent: 'space-between',
+                                          alignItems: 'center',
+                                          gap: '12px',
+                                          flexWrap: 'wrap',
+                                        }}
+                                      >
+                                        <div style={{ flex: 1, minWidth: '240px' }}>
+                                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', marginBottom: '3px' }}>
+                                            <span
+                                              style={{
+                                                fontSize: '0.65rem',
+                                                fontWeight: 800,
+                                                textTransform: 'uppercase',
+                                                padding: '1px 6px',
+                                                borderRadius: '4px',
+                                                backgroundColor: sevPalette.badge,
+                                                color: '#ffffff',
+                                              }}
+                                            >
+                                              {categoryLabel(iss.category)} · {iss.severity === 'error' ? 'Error' : iss.severity === 'warning' ? 'Warning' : 'Tip'}
+                                            </span>
+                                            <strong style={{ fontSize: '0.8rem', color: sevPalette.text }}>
+                                              {schemaExplained ? schemaExplained.plain : iss.message}
+                                            </strong>
+                                          </div>
+                                          <div style={{ fontSize: '0.73rem', color: '#475569', lineHeight: 1.45 }}>
+                                            {schemaExplained
+                                              ? schemaExplained.fix
+                                              : help
+                                                ? `${help.whatItIs}${help.whenToUse ? ` → ${help.whenToUse}` : ''}`
+                                                : 'Review and update this page using the action button on the right.'}
+                                          </div>
+                                        </div>
+
+                                        {renderIssueAction(item, iss)}
+                                      </div>
+                                    );
+                                  })}
+
+                                  {/* Quick Page Shortcut Bar */}
+                                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', paddingTop: '8px', borderTop: '1px solid #f1f5f9' }}>
+                                    <span style={{ fontSize: '0.72rem', color: '#64748b' }}>
+                                      Quick page tools for <strong>{item.title}</strong>:
+                                    </span>
+                                    <div style={{ display: 'flex', gap: '7px', flexWrap: 'wrap' }}>
+                                      <button
+                                        type="button"
+                                        onClick={() => setQuickFixItem(item)}
+                                        style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '5px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', backgroundColor: '#f8fafc', color: '#0f172a', fontSize: '0.73rem', fontWeight: 700, cursor: 'pointer' }}
+                                      >
+                                        <SlidersHorizontal size={11} /> Quick Fix SEO
+                                      </button>
+                                      {(item.contentType === 'page' || item.contentType === 'insight' || item.contentType === 'case-study') && (
+                                        <button
+                                          type="button"
+                                          onClick={() => onJumpToAeoItem?.(item.id)}
+                                          style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '5px 10px', borderRadius: '6px', border: '1px solid #ddd6fe', backgroundColor: '#f5f3ff', color: '#6d28d9', fontSize: '0.73rem', fontWeight: 700, cursor: 'pointer' }}
+                                        >
+                                          AI Answers &amp; FAQs →
+                                        </button>
+                                      )}
+                                      <a
+                                        href={item.liveUrl}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '5px 9px', borderRadius: '6px', border: '1px solid #cbd5e1', backgroundColor: '#ffffff', color: '#475569', fontSize: '0.73rem', fontWeight: 600, textDecoration: 'none' }}
+                                      >
+                                        <ExternalLink size={11} /> Live Page
+                                      </a>
+                                      <Link
+                                        href={item.studioHref}
+                                        style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '5px 9px', borderRadius: '6px', border: '1px solid #cbd5e1', backgroundColor: '#ffffff', color: '#334155', fontSize: '0.73rem', fontWeight: 600, textDecoration: 'none' }}
+                                      >
+                                        Open Studio
+                                      </Link>
+                                    </div>
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+
+                        {/* Pagination / Show More Bar */}
+                        {filteredPriorityItems.length > visibleLimit && (
+                          <div style={{ display: 'flex', justifyContent: 'center', gap: '10px', paddingTop: '8px' }}>
+                            <button
+                              type="button"
+                              onClick={() => setVisibleLimit((n) => n + 15)}
+                              style={{ padding: '7px 14px', borderRadius: '8px', border: '1px solid #cbd5e1', backgroundColor: '#ffffff', color: '#0f172a', fontSize: '0.78rem', fontWeight: 700, cursor: 'pointer' }}
+                            >
+                              Show 15 More ({filteredPriorityItems.length - visibleLimit} remaining)
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setVisibleLimit(filteredPriorityItems.length)}
+                              style={{ padding: '7px 14px', borderRadius: '8px', border: '1px solid #e2e8f0', backgroundColor: '#f8fafc', color: '#475569', fontSize: '0.78rem', fontWeight: 600, cursor: 'pointer' }}
+                            >
+                              Show All ({filteredPriorityItems.length})
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </>
+                )}
               </div>
             )}
           </div>
@@ -330,8 +915,9 @@ export function GeoAiVisibilityTab({
       {subView === 'eeat' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
           <div style={{ backgroundColor: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '16px 20px' }}>
-            <h3 style={{ margin: '0 0 6px', fontSize: '0.96rem', fontWeight: 800, color: '#0f172a' }}>
-              Unattributed Insights ({unattributedInsights.length})
+            <h3 style={{ margin: '0 0 6px', fontSize: '0.96rem', fontWeight: 800, color: '#0f172a', display: 'flex', alignItems: 'center' }}>
+              <span>Unattributed Insights ({unattributedInsights.length})</span>
+              <InfoTooltip help={FIELD_HELP.eeatAuthors} />
             </h3>
             <p style={{ margin: '0 0 12px', fontSize: '0.78rem', color: '#64748b' }}>
               Assign a named partner or advisor to upgrade JSON-LD `author` from generic Organization to a verified `Person` entity with LinkedIn `sameAs`.
@@ -414,8 +1000,9 @@ export function GeoAiVisibilityTab({
       {subView === 'citability' && (
         <div style={{ backgroundColor: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '18px 20px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
           <div>
-            <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 800, color: '#0f172a' }}>
-              On-Demand AI Citability &amp; Brand Readiness Analyzer
+            <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 800, color: '#0f172a', display: 'flex', alignItems: 'center' }}>
+              <span>On-Demand AI Citability &amp; Brand Readiness Analyzer</span>
+              <InfoTooltip help={FIELD_HELP.citabilityAnalyzer} />
             </h3>
             <p style={{ margin: '2px 0 0', fontSize: '0.78rem', color: '#64748b' }}>
               Tests how clearly an AI assistant (ChatGPT, Perplexity, Claude) can extract what Envint does, who it serves, and concrete verifiable facts from any page.
@@ -550,6 +1137,14 @@ export function GeoAiVisibilityTab({
       {/* Sub-view 4 & 5: llms.txt & robots.txt Editors */}
       {subView === 'llms' && <LlmsTxtEditor initialConfig={llmsConfig} onSaved={onLlmsSaved} />}
       {subView === 'robots' && <RobotsTxtEditor initialConfig={robotsConfig} onSaved={onRobotsSaved} />}
+
+      {/* Inline Quick Fix Drawer launched directly from Priority GEO Issues */}
+      <QuickFixDrawer
+        item={quickFixItem}
+        catalog={catalog}
+        onClose={() => setQuickFixItem(null)}
+        onSaved={(msg) => onRefreshAudit(msg)}
+      />
     </div>
   );
 }

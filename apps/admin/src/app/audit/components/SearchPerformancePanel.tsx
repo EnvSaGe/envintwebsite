@@ -16,6 +16,8 @@ import type {
   ProviderPerformanceResult,
 } from '@/lib/audit/search-console';
 import { fetchLiveSearchConsoleMetrics } from '../aeo-geo-actions';
+import { InfoTooltip } from './FieldTooltip';
+import { FIELD_HELP } from './audit-help-copy';
 
 function ProviderCard({
   title,
@@ -63,14 +65,19 @@ function ProviderCard({
 
       {/* KPI Strip */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '8px' }}>
-        {[
-          ['Clicks', data.totalClicks.toLocaleString()],
-          ['Impressions', data.totalImpressions.toLocaleString()],
-          ['Avg CTR', `${data.avgCtr}%`],
-          ['Avg Pos', data.avgPosition ? `#${data.avgPosition}` : '—'],
-        ].map(([label, val]) => (
+        {(
+          [
+            ['Clicks', data.totalClicks.toLocaleString(), FIELD_HELP.searchMetricsClicks, 'left'],
+            ['Impressions', data.totalImpressions.toLocaleString(), FIELD_HELP.searchMetricsImpressions, 'left'],
+            ['Avg CTR', `${data.avgCtr}%`, FIELD_HELP.searchMetricsCtr, 'center'],
+            ['Avg Pos', data.avgPosition ? `#${data.avgPosition}` : '—', FIELD_HELP.searchMetricsPosition, 'right'],
+          ] as const
+        ).map(([label, val, help, align]) => (
           <div key={label} style={{ padding: '8px 10px', borderRadius: '8px', backgroundColor: '#ffffff', border: '1px solid #e2e8f0' }}>
-            <div style={{ fontSize: '0.67rem', fontWeight: 700, color: '#64748b', textTransform: 'uppercase' }}>{label}</div>
+            <div style={{ fontSize: '0.67rem', fontWeight: 700, color: '#64748b', textTransform: 'uppercase', display: 'flex', alignItems: 'center' }}>
+              <span>{label}</span>
+              <InfoTooltip help={help} size={11} align={align} />
+            </div>
             <div style={{ fontSize: '1.02rem', fontWeight: 800, color: '#0f172a', marginTop: '2px' }}>{val}</div>
           </div>
         ))}

@@ -4,6 +4,8 @@ import React, { useMemo, useState } from 'react';
 import { Save, ShieldAlert, Loader2, ExternalLink } from 'lucide-react';
 import type { BotPolicyAction, RobotsConfig } from '@envint/shared';
 import { saveRobotsConfig } from '../aeo-geo-actions';
+import { FieldLabelWithHelp, InfoTooltip } from './FieldTooltip';
+import { FIELD_HELP } from './audit-help-copy';
 
 interface RobotsTxtEditorProps {
   initialConfig: RobotsConfig;
@@ -76,8 +78,9 @@ export function RobotsTxtEditor({ initialConfig, onSaved }: RobotsTxtEditorProps
     <div style={{ backgroundColor: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '18px 20px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
         <div>
-          <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 800, color: '#0f172a' }}>
-            robots.txt &amp; AI Crawler Policy Manager
+          <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 800, color: '#0f172a', display: 'flex', alignItems: 'center' }}>
+            <span>robots.txt &amp; AI Crawler Policy Manager</span>
+            <InfoTooltip help={FIELD_HELP.robotsBotPolicy} />
           </h3>
           <p style={{ margin: '2px 0 0', fontSize: '0.78rem', color: '#64748b' }}>
             Control search engines and AI bots individually with built-in safeguards preventing accidental site-wide de-indexing.
@@ -179,9 +182,11 @@ export function RobotsTxtEditor({ initialConfig, onSaved }: RobotsTxtEditorProps
         {/* Custom Disallow + Live Preview */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
           <div>
-            <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: 700, color: '#334155', marginBottom: '4px' }}>
-              Additional Custom Disallow Paths (one per line)
-            </label>
+            <FieldLabelWithHelp
+              label="Additional Custom Disallow Paths (one per line)"
+              help={FIELD_HELP.robotsCustomDisallow}
+              align="right"
+            />
             <textarea
               rows={3}
               value={customText}

@@ -16,6 +16,8 @@ import type { AuditReferenceCatalog } from '../actions';
 import { QuickFixDrawer } from './QuickFixDrawer';
 import { BulkAiFixModal } from './BulkAiFixModal';
 import { TabGuideCard } from './TabGuideCard';
+import { InfoTooltip } from './FieldTooltip';
+import { ISSUE_HELP } from './audit-help-copy';
 
 type SeoFilter = 'ALL_SEO' | 'META' | 'DUPLICATES' | 'CANONICAL_NOINDEX' | 'STRUCTURE' | 'ALT_MEDIA' | 'HEALTHY';
 type TypeFilter = 'ALL' | AuditContentType;
@@ -173,7 +175,7 @@ export function OnPageSeoTab({ items, catalog, onRefreshAudit }: OnPageSeoTabPro
           backgroundColor: '#ffffff',
           border: '1px solid #e2e8f0',
           borderRadius: '12px',
-          overflow: 'hidden',
+          overflow: 'visible',
         }}
       >
         <div
@@ -307,6 +309,40 @@ export function OnPageSeoTab({ items, catalog, onRefreshAudit }: OnPageSeoTabPro
           </div>
         </div>
 
+        {/* Visual Legend Bar so non-technical users know what Red / Amber / Grey / Green badges mean */}
+        <div
+          style={{
+            padding: '8px 18px',
+            backgroundColor: '#f8fafc',
+            borderBottom: '1px solid #f1f5f9',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: '10px',
+            fontSize: '0.72rem',
+            color: '#475569',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flexWrap: 'wrap' }}>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+              <span style={{ width: '8px', height: '8px', borderRadius: '999px', backgroundColor: '#dc2626' }} />
+              <strong>Red = High Priority</strong> (fix first)
+            </span>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+              <span style={{ width: '8px', height: '8px', borderRadius: '999px', backgroundColor: '#d97706' }} />
+              <strong>Amber = Recommended</strong> (improves clicks &amp; ranking)
+            </span>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+              <span style={{ width: '8px', height: '8px', borderRadius: '999px', backgroundColor: '#16a34a' }} />
+              <strong>Green = All Checks Passed</strong>
+            </span>
+          </div>
+          <span style={{ color: '#64748b', fontStyle: 'italic' }}>
+            Tip: Hover or click any colored issue badge below for a plain-English explanation &amp; fix.
+          </span>
+        </div>
+
         {/* Rows */}
         {filtered.length === 0 ? (
           <div style={{ padding: '44px', textAlign: 'center', color: '#64748b', fontSize: '0.88rem' }}>
@@ -366,6 +402,13 @@ export function OnPageSeoTab({ items, catalog, onRefreshAudit }: OnPageSeoTabPro
                         <div style={{ marginTop: '7px', display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '0.74rem', fontWeight: 600, color: '#15803d', backgroundColor: '#f0fdf4', border: '1px solid #bbf7d0', padding: '3px 9px', borderRadius: '6px' }}>
                           <CheckCircle2 size={12} />
                           <span>All On-Page SEO, structure &amp; media checks passed</span>
+                          <InfoTooltip
+                            size={11}
+                            help={{
+                              title: 'Why Is This Green?',
+                              whatItIs: 'This page passed every Google basics check: optimal SEO Title, Meta Description, clean H1 heading structure, cover image, categories, and image alt text.',
+                            }}
+                          />
                         </div>
                       ) : (
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginTop: '7px' }}>
@@ -376,25 +419,31 @@ export function OnPageSeoTab({ items, catalog, onRefreshAudit }: OnPageSeoTabPro
                                 : iss.severity === 'warning'
                                   ? { bg: '#fffbeb', border: '#fde68a', color: '#b45309' }
                                   : { bg: '#f1f5f9', border: '#cbd5e1', color: '#475569' };
+                            const helpSpec = ISSUE_HELP[iss.code] || {
+                              title: iss.message,
+                              whatItIs: 'Detected during the automated site health check.',
+                              whenToUse: 'Click "Quick Fix" on the right to review and resolve.',
+                            };
                             return (
-                              <span
-                                key={`${iss.code}-${iIdx}`}
-                                style={{
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  gap: '4px',
-                                  padding: '3px 8px',
-                                  borderRadius: '6px',
-                                  fontSize: '0.73rem',
-                                  fontWeight: 600,
-                                  backgroundColor: palette.bg,
-                                  border: `1px solid ${palette.border}`,
-                                  color: palette.color,
-                                }}
-                              >
-                                <AlertTriangle size={11} />
-                                <span>{iss.message}</span>
-                              </span>
+                              <InfoTooltip key={`${iss.code}-${iIdx}`} help={helpSpec}>
+                                <span
+                                  style={{
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '4px',
+                                    padding: '3px 8px',
+                                    borderRadius: '6px',
+                                    fontSize: '0.73rem',
+                                    fontWeight: 600,
+                                    backgroundColor: palette.bg,
+                                    border: `1px solid ${palette.border}`,
+                                    color: palette.color,
+                                  }}
+                                >
+                                  <AlertTriangle size={11} />
+                                  <span>{iss.message}</span>
+                                </span>
+                              </InfoTooltip>
                             );
                           })}
                         </div>

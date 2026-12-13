@@ -49,6 +49,7 @@ export default function ContentAuditCommandCenterPage() {
   // Default collapsed on page load / revisit; auto-expands right after freshly running an audit
   const [summaryExpanded, setSummaryExpanded] = useState(false);
   const [playbookOpen, setPlaybookOpen] = useState(false);
+  const [focusedAeoItemId, setFocusedAeoItemId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -123,6 +124,11 @@ export default function ContentAuditCommandCenterPage() {
     },
     [showToast, runFullAudit],
   );
+
+  const handleJumpToAeoItem = useCallback((itemId: string) => {
+    setFocusedAeoItemId(itemId);
+    setActiveTab('aeo');
+  }, []);
 
   return (
     <div style={{ display: 'flex', minHeight: '100vh', backgroundColor: '#f8fafc' }}>
@@ -351,6 +357,7 @@ export default function ContentAuditCommandCenterPage() {
               <AeoSchemaTab
                 items={report.items}
                 orgSchema={orgSchema}
+                focusedItemId={focusedAeoItemId}
                 onRefreshAudit={handleSavedAndRefresh}
                 onOrgSaved={setOrgSchema}
               />
@@ -372,6 +379,8 @@ export default function ContentAuditCommandCenterPage() {
                   setRobotsConfig(next);
                   showToast(msg);
                 }}
+                onJumpToTab={setActiveTab}
+                onJumpToAeoItem={handleJumpToAeoItem}
                 onRefreshAudit={handleSavedAndRefresh}
               />
             )}
@@ -380,6 +389,7 @@ export default function ContentAuditCommandCenterPage() {
               <TechnicalHistoryTab
                 report={report}
                 history={history}
+                catalog={catalog}
                 indexNowConfig={indexNowConfig}
                 onIndexNowChange={setIndexNowConfig}
                 onRefreshAudit={handleSavedAndRefresh}

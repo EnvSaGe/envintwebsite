@@ -8,6 +8,7 @@ import {
   teamMembers,
   siteSettings,
   eq,
+  sql,
 } from '@envint/db';
 import {
   SEO_SETTINGS_KEYS,
@@ -405,6 +406,124 @@ export async function fetchLiveSearchConsoleMetrics(forceRefresh = false): Promi
     return {
       success: false,
       error: err?.message || 'Could not fetch live Search Console & Bing metrics.',
+    };
+  }
+}
+
+// ── Live LinkedIn Traffic & UTM Campaign Metrics (Last 30 Days) ──────────────
+
+export interface LinkedInAuditMetrics {
+  windowDays: number;
+  fetchedAt: string;
+  uniqueVisitors: number;
+  totalViews: number;
+  connectVisitors: number;
+  topPages: Array<{ path: string; views: number; visitors: number }>;
+  topCampaigns: Array<{ campaign: string; views: number; visitors: number }>;
+}
+
+export async function fetchLinkedInAuditMetrics(windowDays = 30): Promise<{
+  success: boolean;
+  metrics?: LinkedInAuditMetrics;
+  error?: string;
+}> {
+  try {
+    await requireRole(['super_admin', 'editor']);
+    const safeDays = Math.max(1, Math.min(Math.floor(windowDays), 365));
+
+    const [totalsRes, pagesRes, campaignsRes, connectRes] = await Promise.all([
+      db.execute(sql`
+        SELECT
+          COUNT(*)::int AS total_views,
+          COUNT(DISTINCT "visitor_hash")::int AS unique_visitors
+        FROM "pageviews"
+        WHERE "referrer_source" = 'linkedin'
+          AND "device_type" != 'bot'
+          AND "created_at" >= NOW() - INTERVAL '${sql.raw(String(safeDays))} days'
+      `),
+      db.execute(sql`
+        SELECT
+          "path",
+          COUNT(*)::int AS views,
+          COUNT(DISTINCT "visitor_hash")::int AS visitors
+        FROM "pageviews"
+        WHERE "referrer_source" = 'linkedin'
+          AND "device_type" != 'bot'
+          AND "created_at" >= NOW() - INTERVAL '${sql.raw(String(safeDays))} days'
+        GROUP BY "path"
+        ORDER BY views DESC
+        LIMIT 8
+      `),
+      db.execute(sql`
+        SELECT
+          "referrer_url",
+          COUNT(*)::int AS views,
+          COUNT(DISTINCT "visitor_hash")::int AS visitors
+        FROM "pageviews"
+        WHERE "referrer_source" = 'linkedin'
+          AND "device_type" != 'bot'
+          AND "referrer_url" ILIKE '%utm_campaign=%'
+          AND "created_at" >= NOW() - INTERVAL '${sql.raw(String(safeDays))} days'
+        GROUP BY "referrer_url"
+        ORDER BY views DESC
+        LIMIT 30
+      `),
+      db.execute(sql`
+        SELECT COUNT(DISTINCT p2."visitor_hash")::int AS connect_visitors
+        FROM "pageviews" p1
+        INNER JOIN "pageviews" p2
+          ON p1."visitor_hash" = p2."visitor_hash"
+        WHERE p1."referrer_source" = 'linkedin'
+          AND p1."device_type" != 'bot'
+          AND p1."created_at" >= NOW() - INTERVAL '${sql.raw(String(safeDays))} days'
+          AND p2."path" ILIKE '/connect%'
+          AND p2."created_at" >= NOW() - INTERVAL '${sql.raw(String(safeDays))} days'
+      `),
+    ]);
+
+    const tRow = (totalsRes.rows?.[0] as any) || {};
+    const cRow = (connectRes.rows?.[0] as any) || {};
+
+    // Aggregate campaigns cleanly by extracted utm_campaign value
+    const campMap = new Map<string, { views: number; visitors: number }>();
+    for (const r of (campaignsRes.rows || []) as any[]) {
+      const urlStr = String(r.referrer_url || '');
+      const m = urlStr.match(/[?&]utm_campaign=([^&#]+)/i);
+      const camp = m ? decodeURIComponent(m[1]).trim() : '';
+      if (!camp) continue;
+      const cur = campMap.get(camp) || { views: 0, visitors: 0 };
+      cur.views += Number(r.views || 0);
+      cur.visitors += Number(r.visitors || 0);
+      campMap.set(camp, cur);
+    }
+
+    const topCampaigns = Array.from(campMap.entries())
+      .map(([campaign, v]) => ({ campaign, views: v.views, visitors: v.visitors }))
+      .sort((a, b) => b.views - a.views)
+      .slice(0, 8);
+
+    const topPages = ((pagesRes.rows || []) as any[]).map((r) => ({
+      path: String(r.path || '/'),
+      views: Number(r.views || 0),
+      visitors: Number(r.visitors || 0),
+    }));
+
+    return {
+      success: true,
+      metrics: {
+        windowDays: safeDays,
+        fetchedAt: new Date().toISOString(),
+        uniqueVisitors: Number(tRow.unique_visitors || 0),
+        totalViews: Number(tRow.total_views || 0),
+        connectVisitors: Number(cRow.connect_visitors || 0),
+        topPages,
+        topCampaigns,
+      },
+    };
+  } catch (err: any) {
+    return {
+      success: false,
+      error: err?.message || 'Could not load LinkedIn attribution metrics.',
     };
   }
 }
